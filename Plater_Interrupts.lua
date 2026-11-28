@@ -307,6 +307,14 @@ function Interrupts.UpdatePlate(unitFrame) --private
 		showIcon = issecretvalue(powerType) or powerType == Enum.PowerType.Mana
 	end
 
+	local castBar = unitFrame.castBar
+	if (showIcon and profile.interrupt_cd_icon_only_casting) then
+		showIcon = (castBar.casting or castBar.channeling) and not castBar.IsInterrupted
+		if (showIcon and not IS_WOW_PROJECT_MIDNIGHT) then
+			showIcon = castBar.canInterrupt
+		end
+	end
+
 	if (not showIcon) then
 		iconFrame:Hide()
 		return
@@ -323,6 +331,12 @@ function Interrupts.UpdatePlate(unitFrame) --private
 		iconFrame.Cooldown:SetCooldown(GetTime(), CONST_TEST_COOLDOWN)
 	else
 		iconFrame.Cooldown:Clear()
+	end
+
+	if (IS_WOW_PROJECT_MIDNIGHT and profile.interrupt_cd_icon_only_casting and type(castBar.notInterruptible) ~= "nil") then
+		iconFrame:SetAlphaFromBoolean(castBar.notInterruptible, 0, 1)
+	else
+		iconFrame:SetAlpha(1)
 	end
 
 	iconFrame:Show()

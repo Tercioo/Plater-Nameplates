@@ -3161,6 +3161,7 @@ PLATER_DEFAULT_SETTINGS = {
 		interrupt_cd_icon_only_casters = true,
 		interrupt_cd_icon_only_target = true,
 		interrupt_cd_icon_only_focus = true,
+		interrupt_cd_icon_only_casting = false,
 		interrupt_cd_icon_size = 20,
 		interrupt_cd_icon_anchor = {side = 2, x = -2, y = 0},
 		interrupt_cd_icon_swipe_color = {0, 0, 0, 0.9},

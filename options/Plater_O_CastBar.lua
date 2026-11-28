@@ -189,57 +189,6 @@ function platerInternal.CreateCastBarOptions()
         {value = "same as castbar plus healthbar", label = "Castbar + Healthbar Size", onclick = onSelectCastBarSize},
     }
 
-    --interrupt cooldown entries: each writes one profile key and refreshes the interrupt cooldown (Plater_Interrupts.lua)
-    local interruptToggle = function(key, name, desc, hidden)
-        return {
-            type = "toggle",
-            get = function() return Plater.db.profile[key] end,
-            set = function(self, fixedparam, value)
-                Plater.db.profile[key] = value
-                platerInternal.Interrupts.RefreshConfig()
-            end,
-            name = name,
-            desc = desc,
-            hidden = hidden,
-        }
-    end
-
-    local interruptRange = function(key, name, desc, min, max, step, usedecimals, hidden)
-        return {
-            type = "range",
-            get = function() return Plater.db.profile[key] end,
-            set = function(self, fixedparam, value)
-                Plater.db.profile[key] = value
-                platerInternal.Interrupts.RefreshConfig()
-            end,
-            min = min,
-            max = max,
-            step = step,
-            usedecimals = usedecimals,
-            name = name,
-            desc = desc,
-            hidden = hidden,
-        }
-    end
-
-    local interruptColor = function(key, name, desc, hidden)
-        return {
-            type = "color",
-            get = function()
-                local color = Plater.db.profile[key]
-                return {color[1], color[2], color[3], color[4]}
-            end,
-            set = function(self, r, g, b, a)
-                local color = Plater.db.profile[key]
-                color[1], color[2], color[3], color[4] = r, g, b, a
-                platerInternal.Interrupts.RefreshConfig()
-            end,
-            name = name,
-            desc = desc,
-            hidden = hidden,
-        }
-    end
-
     local interruptAnchorOptions = {}
     for i = 1, 13 do
         local phraseId = Plater.AnchorNamesByPhraseId[i]
@@ -656,10 +605,54 @@ function platerInternal.CreateCastBarOptions()
             desc = "OPTIONS_COLOR_BACKGROUND",
         },
 
-        interruptToggle("cast_statusbar_interrupt_not_ready_enabled", "Interrupt Not Ready", "Colors enemy cast bars while your interrupt is on cooldown."), --localize-me
-        interruptColor("cast_statusbar_color_interrupt_not_ready", "Not Ready Color", "Cast bar color while your interrupt is on cooldown."), --localize-me
-        interruptToggle("cast_statusbar_interrupt_range_enabled", "Out Of Interrupt Range", "Colors enemy cast bars while your interrupt is ready but the caster is out of its range."), --localize-me
-        interruptColor("cast_statusbar_color_interrupt_out_of_range", "Out Of Range Color", "Cast bar color while the caster is out of range of your interrupt."), --localize-me
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.cast_statusbar_interrupt_not_ready_enabled end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.cast_statusbar_interrupt_not_ready_enabled = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Interrupt Not Ready", --localize-me
+            desc = "Colors enemy cast bars while your interrupt is on cooldown.", --localize-me
+        },
+        {
+            type = "color",
+            get = function()
+                local color = Plater.db.profile.cast_statusbar_color_interrupt_not_ready
+                return {color[1], color[2], color[3], color[4]}
+            end,
+            set = function(self, r, g, b, a)
+                local color = Plater.db.profile.cast_statusbar_color_interrupt_not_ready
+                color[1], color[2], color[3], color[4] = r, g, b, a
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Not Ready Color", --localize-me
+            desc = "Cast bar color while your interrupt is on cooldown.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.cast_statusbar_interrupt_range_enabled end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.cast_statusbar_interrupt_range_enabled = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Out Of Interrupt Range", --localize-me
+            desc = "Colors enemy cast bars while your interrupt is ready but the caster is out of its range.", --localize-me
+        },
+        {
+            type = "color",
+            get = function()
+                local color = Plater.db.profile.cast_statusbar_color_interrupt_out_of_range
+                return {color[1], color[2], color[3], color[4]}
+            end,
+            set = function(self, r, g, b, a)
+                local color = Plater.db.profile.cast_statusbar_color_interrupt_out_of_range
+                color[1], color[2], color[3], color[4] = r, g, b, a
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Out Of Range Color", --localize-me
+            desc = "Cast bar color while the caster is out of range of your interrupt.", --localize-me
+        },
         {
             type = "select",
             get = function() return Plater.db.profile.cast_statusbar_interrupt_texture end,
@@ -898,12 +891,79 @@ function platerInternal.CreateCastBarOptions()
 
         {type = "breakline"},
         {type = "label", get = function() return "Interrupt Cooldown" end, text_template = DF:GetTemplate ("font", "ORANGE_FONT_TEMPLATE")}, --localize-me
-        interruptToggle("interrupt_cd_icon_enabled", "Show Icon", "Shows the cooldown of your interrupt on enemy nameplates."), --localize-me
-        interruptToggle("interrupt_cd_icon_hide_when_ready", "Hide When Ready", "Only show the icon while the interrupt is on cooldown."), --localize-me
-        interruptToggle("interrupt_cd_icon_only_casters", "Only Mana Users", "Only show the icon on units using mana."), --localize-me
-        interruptToggle("interrupt_cd_icon_only_target", "Only On Target", "Only show the icon on your current target."), --localize-me
-        interruptToggle("interrupt_cd_icon_only_focus", "Only On Focus", "While you have a focus target, only show the icon on it."), --localize-me
-        interruptRange("interrupt_cd_icon_size", "OPTIONS_SIZE", "OPTIONS_SIZE", 8, 64, 1),
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_enabled end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_enabled = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Show Icon", --localize-me
+            desc = "Shows the cooldown of your interrupt on enemy nameplates.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_hide_when_ready end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_hide_when_ready = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Hide When Ready", --localize-me
+            desc = "Only show the icon while the interrupt is on cooldown.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_only_casters end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_only_casters = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Only Mana Users", --localize-me
+            desc = "Only show the icon on units using mana.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_only_target end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_only_target = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Only On Target", --localize-me
+            desc = "Only show the icon on your current target.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_only_focus end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_only_focus = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Only On Focus", --localize-me
+            desc = "While you have a focus target, only show the icon on it.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_only_casting end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_only_casting = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Only While Casting", --localize-me
+            desc = "Only show the icon while the unit casts an interruptible spell.", --localize-me
+        },
+        {
+            type = "range",
+            get = function() return Plater.db.profile.interrupt_cd_icon_size end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_size = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            min = 8,
+            max = 64,
+            step = 1,
+            name = "OPTIONS_SIZE",
+            desc = "OPTIONS_SIZE",
+        },
         {
             type = "select",
             get = function() return Plater.db.profile.interrupt_cd_icon_anchor.side end,
@@ -937,11 +997,70 @@ function platerInternal.CreateCastBarOptions()
             name = "OPTIONS_YOFFSET",
             desc = "OPTIONS_YOFFSET",
         },
-        interruptColor("interrupt_cd_icon_swipe_color", "Swipe Color", "Color of the cooldown swipe."), --localize-me
-        interruptToggle("interrupt_cd_icon_show_text", "Show Countdown", "Shows the remaining time on the icon."), --localize-me
-        interruptRange("interrupt_cd_icon_text_size", "Text Size", "OPTIONS_TEXT_SIZE", 6, 32, 1), --localize-me
-        interruptRange("interrupt_cd_icon_border_size", "Border Size", "Border size, 0 hides the border.", 0, 5, 1), --localize-me
-        interruptColor("interrupt_cd_icon_border_color", "Border Color", "Border color."), --localize-me
+        {
+            type = "color",
+            get = function()
+                local color = Plater.db.profile.interrupt_cd_icon_swipe_color
+                return {color[1], color[2], color[3], color[4]}
+            end,
+            set = function(self, r, g, b, a)
+                local color = Plater.db.profile.interrupt_cd_icon_swipe_color
+                color[1], color[2], color[3], color[4] = r, g, b, a
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Swipe Color", --localize-me
+            desc = "Color of the cooldown swipe.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.interrupt_cd_icon_show_text end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_show_text = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Show Countdown", --localize-me
+            desc = "Shows the remaining time on the icon.", --localize-me
+        },
+        {
+            type = "range",
+            get = function() return Plater.db.profile.interrupt_cd_icon_text_size end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_text_size = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            min = 6,
+            max = 32,
+            step = 1,
+            name = "Text Size", --localize-me
+            desc = "OPTIONS_TEXT_SIZE",
+        },
+        {
+            type = "range",
+            get = function() return Plater.db.profile.interrupt_cd_icon_border_size end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.interrupt_cd_icon_border_size = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            min = 0,
+            max = 5,
+            step = 1,
+            name = "Border Size", --localize-me
+            desc = "Border size, 0 hides the border.", --localize-me
+        },
+        {
+            type = "color",
+            get = function()
+                local color = Plater.db.profile.interrupt_cd_icon_border_color
+                return {color[1], color[2], color[3], color[4]}
+            end,
+            set = function(self, r, g, b, a)
+                local color = Plater.db.profile.interrupt_cd_icon_border_color
+                color[1], color[2], color[3], color[4] = r, g, b, a
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Border Color", --localize-me
+            desc = "Border color.", --localize-me
+        },
         {
             type = "select",
             get = function() return Plater.db.profile.interrupt_cd_sound end,
@@ -952,11 +1071,67 @@ function platerInternal.CreateCastBarOptions()
 
         {type = "blank"},
         {type = "label", get = function() return "Interrupt Not Ready" end, text_template = DF:GetTemplate ("font", "ORANGE_FONT_TEMPLATE")}, --localize-me
-        interruptToggle("cast_statusbar_interrupt_not_ready_priority", "Above Cast Colors", "On: this color also replaces the colors from the Cast Colors tab and the important cast color.\nOff: it only replaces the default casting and channeling colors.\nNon interruptible casts always keep their color."), --localize-me
-        interruptToggle("cast_statusbar_interrupt_ready_in_time_enabled", "Ready In Time Color", "Uses another color when the interrupt is ready before the cast ends.", IS_WOW_PROJECT_MIDNIGHT), --localize-me
-        interruptColor("cast_statusbar_color_interrupt_ready_in_time", "Ready In Time", "Cast bar color when the interrupt is ready before the cast ends.", IS_WOW_PROJECT_MIDNIGHT), --localize-me
-        interruptRange("cast_statusbar_interrupt_ready_in_time_grace", "Grace Time", "The interrupt needs to be ready this many seconds before the cast ends.", 0, 2, 0.1, true, IS_WOW_PROJECT_MIDNIGHT), --localize-me
-        interruptToggle("cast_statusbar_interrupt_spark_enabled", "Ready Spark", "Shows a spark on the cast bar where the interrupt is ready again."), --localize-me
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.cast_statusbar_interrupt_not_ready_priority end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.cast_statusbar_interrupt_not_ready_priority = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Above Cast Colors", --localize-me
+            desc = "On: this color also replaces the colors from the Cast Colors tab and the important cast color.\nOff: it only replaces the default casting and channeling colors.\nNon interruptible casts always keep their color.", --localize-me
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.cast_statusbar_interrupt_ready_in_time_enabled end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.cast_statusbar_interrupt_ready_in_time_enabled = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Ready In Time Color", --localize-me
+            desc = "Uses another color when the interrupt is ready before the cast ends.", --localize-me
+            hidden = IS_WOW_PROJECT_MIDNIGHT,
+        },
+        {
+            type = "color",
+            get = function()
+                local color = Plater.db.profile.cast_statusbar_color_interrupt_ready_in_time
+                return {color[1], color[2], color[3], color[4]}
+            end,
+            set = function(self, r, g, b, a)
+                local color = Plater.db.profile.cast_statusbar_color_interrupt_ready_in_time
+                color[1], color[2], color[3], color[4] = r, g, b, a
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Ready In Time", --localize-me
+            desc = "Cast bar color when the interrupt is ready before the cast ends.", --localize-me
+            hidden = IS_WOW_PROJECT_MIDNIGHT,
+        },
+        {
+            type = "range",
+            get = function() return Plater.db.profile.cast_statusbar_interrupt_ready_in_time_grace end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.cast_statusbar_interrupt_ready_in_time_grace = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            min = 0,
+            max = 2,
+            step = 0.1,
+            usedecimals = true,
+            name = "Grace Time", --localize-me
+            desc = "The interrupt needs to be ready this many seconds before the cast ends.", --localize-me
+            hidden = IS_WOW_PROJECT_MIDNIGHT,
+        },
+        {
+            type = "toggle",
+            get = function() return Plater.db.profile.cast_statusbar_interrupt_spark_enabled end,
+            set = function(self, fixedparam, value)
+                Plater.db.profile.cast_statusbar_interrupt_spark_enabled = value
+                platerInternal.Interrupts.RefreshConfig()
+            end,
+            name = "Ready Spark", --localize-me
+            desc = "Shows a spark on the cast bar where the interrupt is ready again.", --localize-me
+        },
     }
 
     local castBarFrame = PlaterOptionsPanelContainerCastBarConfig

@@ -6108,6 +6108,10 @@ function Plater.OnInit() --private --~oninit ~init
 						end
 					end
 				end
+
+				if (Plater.db.profile.interrupt_cd_icon_only_casting) then
+					platerInternal.Interrupts.UpdatePlate(unitFrame)
+				end
 				
 				--hooks
 				if (shouldRunCastStartHook) then
