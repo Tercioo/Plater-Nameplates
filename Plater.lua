@@ -4579,20 +4579,105 @@ Plater.AnchorNamesByPhraseId = {
 		return eventFunctions[event]
 	end
 
-	function Plater.EventHandler (_, event, ...) --private
-		local func = eventFunctions [event]
-		if (func) then
-			Plater.StartLogPerformanceCore("Plater-Core", "Events", event)
-			func (event, ...)
-			Plater.EndLogPerformanceCore("Plater-Core", "Events", event)
-		else
-			Plater:Msg ("no registered function for event " .. (event or "unknown event"))
+	do
+		local function DispatchEvent (event, ...)
+			local func = eventFunctions [event]
+			if (func) then
+				Plater.StartLogPerformanceCore("Plater-Core", "Events", event)
+				func (event, ...)
+				Plater.EndLogPerformanceCore("Plater-Core", "Events", event)
+			else
+				Plater:Msg ("no registered function for event " .. (event or "unknown event"))
+			end
+		end
+
+		local nameplateBindQueue = {}
+
+		local function CancelNameplateBind (unit)
+			for index, queuedUnit in ipairs (nameplateBindQueue) do
+				if queuedUnit == unit then
+					table.remove (nameplateBindQueue, index)
+					return true
+				end
+			end
+		end
+
+		local function BindNameplateIfReady (index)
+			local unit = nameplateBindQueue[index]
+			local plate = C_NamePlate.GetNamePlateForUnit (unit)
+			-- The native frame can be attached after the event. The current unit mapping identifies it.
+			if not (plate and plate.UnitFrame and (plate.unitFramePlater or (plate.unitFrame and plate.unitFrame.SetUnit))) then
+				return false
+			end
+
+			table.remove (nameplateBindQueue, index)
+			DispatchEvent ("NAME_PLATE_UNIT_ADDED", unit)
+			return true
+		end
+
+		function platerInternal.Events.ProcessNameplateBinds (elapsed, sampledFPS)
+			local attempts = min (#nameplateBindQueue, 8)
+			if attempts == 0 then return end
+
+			-- Limit long frames using Plater's sampled frame time.
+			local budgetMs = min (elapsed, 1 / sampledFPS) * 1000 * 0.18
+			local started = debugprofilestop()
+			for _ = 1, attempts do
+				if not nameplateBindQueue[1] then break end
+				if not BindNameplateIfReady (1) then
+					-- Try again on a later frame and let other plates use this frame's budget.
+					local unit = table.remove (nameplateBindQueue, 1)
+					nameplateBindQueue[#nameplateBindQueue + 1] = unit
+				end
+				if debugprofilestop() - started >= budgetMs then break end
+			end
+		end
+
+		function Plater.EventHandler (frame, event, ...) --private
+			if IS_WOW_PROJECT_FOREVER then
+				if event == "NAME_PLATE_UNIT_ADDED" then
+					local unit = ...
+					CancelNameplateBind (unit)
+					if frame == Plater.EventHandlerFrame and unit and unit ~= "preview" and not NAMEPLATES_ON_SCREEN_CACHE[unit]
+						and not UnitIsUnit (unit, "target") and not UnitIsUnit (unit, "focus") and not UnitIsUnit (unit, "player") then
+						local plate = C_NamePlate.GetNamePlateForUnit (unit)
+						if not (plate and plate.unitFrame and plate.unitFrame.PlaterOnScreen) then
+							nameplateBindQueue[#nameplateBindQueue + 1] = unit
+							return
+						end
+					end
+				elseif event == "NAME_PLATE_UNIT_REMOVED" or event == "FORBIDDEN_NAME_PLATE_UNIT_ADDED" then
+					local unit, stalePlate = ...
+					if not stalePlate or stalePlate == C_NamePlate.GetNamePlateForUnit (unit) then
+						local wasQueued = CancelNameplateBind (unit)
+						if event == "NAME_PLATE_UNIT_REMOVED" and wasQueued and not NAMEPLATES_ON_SCREEN_CACHE[unit] then
+							-- A plate removed before its first bind has no Plater state to release.
+							return
+						end
+					end
+				elseif event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED" then
+					local priorityUnit = event == "PLAYER_TARGET_CHANGED" and "target" or "focus"
+					for index, unit in ipairs (nameplateBindQueue) do
+						if UnitIsUnit (unit, priorityUnit) then
+							BindNameplateIfReady (index)
+							break
+						end
+					end
+				elseif event == "PLAYER_LEAVING_WORLD" then
+					wipe (nameplateBindQueue)
+					return
+				end
+			end
+			DispatchEvent (event, ...)
 		end
 	end
 
 	Plater.EventHandlerFrame:SetScript ("OnEvent", Plater.EventHandler)
 	--events
 	Plater.EventHandlerFrame:RegisterEvent ("PLAYER_ENTERING_WORLD")
+	if IS_WOW_PROJECT_FOREVER then
+		Plater.EventHandlerFrame:RegisterEvent ("PLAYER_LEAVING_WORLD")
+	end
 	Plater.EventHandlerFrame:RegisterEvent ("NAME_PLATE_CREATED")
 	Plater.EventHandlerFrame:RegisterEvent ("NAME_PLATE_UNIT_ADDED")
 	Plater.EventHandlerFrame:RegisterEvent ("FORBIDDEN_NAME_PLATE_UNIT_ADDED")
@@ -7315,7 +7400,7 @@ end
 	}
 	
 	platerInternal.EveryFrameFPSCheck = CreateFrame("Frame")
-	platerInternal.EveryFrameFPSCheck:SetScript("OnUpdate", function()
+	platerInternal.EveryFrameFPSCheck:SetScript("OnUpdate", function (_, elapsed)
 		local curTime = GetTime()
 		local curFPSData = Plater.FPSData
 		if (curFPSData.startTime + 0.25) < curTime then
@@ -7332,6 +7417,9 @@ end
 		
 		--ViragDevTool_AddData(curFPSData.platesUpdatedThisFrame, "platesUpdatedThisFrame")
 		curFPSData.platesUpdatedThisFrame = 0
+		if IS_WOW_PROJECT_FOREVER then
+			platerInternal.Events.ProcessNameplateBinds (elapsed, curFPSData.curFPS)
+		end
 	end)
 	
 	-- ~ontick ~onupdate ~tick
