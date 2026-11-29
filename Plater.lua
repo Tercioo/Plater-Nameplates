@@ -4366,8 +4366,14 @@ Plater.AnchorNamesByPhraseId = {
 				end
 			end
 			
-			--tick
-			Plater.NameplateTick (plateFrame.OnTickFrame, 999)
+			-- Spread the first full refresh of ordinary Forever nameplates across frames.
+			local tickFrame = plateFrame.OnTickFrame
+			tickFrame.PendingInitialUpdate = nil
+			if IS_WOW_PROJECT_FOREVER and not (nameplateIsEditor or isSelf or unitFrame[MEMBER_TARGET] or unitFrame.IsFocus) then
+				tickFrame.PendingInitialUpdate = true
+			else
+				Plater.NameplateTick (tickFrame, 999)
+			end
 			
 			unitFrame.PlaterOnScreen = true
 			
@@ -4444,6 +4450,7 @@ Plater.AnchorNamesByPhraseId = {
 					end
 				end
 				
+				plateFrame.OnTickFrame.PendingInitialUpdate = nil
 				plateFrame.OnTickFrame:SetScript ("OnUpdate", nil)
 				plateFrame.unitFrame.HighlightFrame:SetScript ("OnUpdate", nil)
 				
@@ -7339,13 +7346,25 @@ end
 		--throttle updates, things on this block update with the interval set in the advanced tab
 		local shouldUpdate = tickFrame.ThrottleUpdate < 0
 		local curFPSData = Plater.FPSData
-		if shouldUpdate and not ((1.5 * DB_TICK_THROTTLE + tickFrame.ThrottleUpdate) < 0) then --ensure updates are not posponed indefinetely
+		local initialUpdate = tickFrame.PendingInitialUpdate
+		if initialUpdate then
+			if not unitFrame.PlaterOnScreen or tickFrame.unit ~= unitFrame[MEMBER_UNITID] then
+				tickFrame.PendingInitialUpdate = nil
+				tickFrame:SetScript ("OnUpdate", nil)
+				Plater.EndLogPerformanceCore("Plater-Core", "Update", "NameplateTick")
+				return
+			end
+			-- A zero budget may carry over from the last sample with no visible plates.
+			local frameBudget = max (1, curFPSData.platesToUpdatePerFrame)
+			shouldUpdate = unitFrame[MEMBER_TARGET] or unitFrame.IsFocus or curFPSData.platesUpdatedThisFrame < frameBudget
+		elseif shouldUpdate and not ((1.5 * DB_TICK_THROTTLE + tickFrame.ThrottleUpdate) < 0) then --ensure updates are not posponed indefinetely
 			if curFPSData.platesUpdatedThisFrame >= curFPSData.platesToUpdatePerFrame then
 				shouldUpdate = false
 			end
 		end
 
 		if (shouldUpdate) then
+			tickFrame.PendingInitialUpdate = nil
 			Plater.StartLogPerformanceCore("Plater-Core", "Update", "NameplateTick-Full")
 		
 			curFPSData.platesUpdatedThisFrame = curFPSData.platesUpdatedThisFrame + 1
@@ -7542,7 +7561,7 @@ end
 			end
 			
 			--perform a range check
-			Plater.CheckRange (tickFrame.PlateFrame, (deltaTime == 999))
+			Plater.CheckRange (tickFrame.PlateFrame, initialUpdate or deltaTime == 999)
 			
 			--if not in combat, check if can show the percent health out of combat
 			if (actorTypeDBConfig.percent_text_enabled and (((profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat)) or actorTypeDBConfig.percent_text_ooc)) then
