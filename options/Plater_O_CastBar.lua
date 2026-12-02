@@ -939,7 +939,7 @@ function platerInternal.CreateCastBarOptions()
                 platerInternal.Interrupts.RefreshConfig()
             end,
             name = "Only On Focus", --localize-me
-            desc = "While you have a focus target, only show the icon on it.", --localize-me
+            desc = "Only show the icon on your focus target.", --localize-me
         },
         {
             type = "toggle",

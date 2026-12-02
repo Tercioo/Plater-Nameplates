@@ -295,7 +295,7 @@ function Interrupts.UpdatePlate(unitFrame) --private
 	end
 
 	local onlyTarget = profile.interrupt_cd_icon_only_target
-	local onlyFocus = profile.interrupt_cd_icon_only_focus and Plater.PlayerHasFocusTarget
+	local onlyFocus = profile.interrupt_cd_icon_only_focus
 	if (showIcon and (onlyTarget or onlyFocus)) then
 		--with both filters on, the icon shows on the target and on the focus
 		showIcon = (onlyTarget and unitFrame[MEMBER_TARGET]) or (onlyFocus and unitFrame.IsFocus)
