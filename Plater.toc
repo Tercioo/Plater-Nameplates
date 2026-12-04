@@ -1,5 +1,5 @@
-## Interface: 120107, 16001
-## Interface-Mainline: 120107
+## Interface: 120107, 120200, 16001
+## Interface-Mainline: 120107, 120200
 ## Interface-Mists: 50504
 ## Interface-Titan: 38001
 ## Interface-TBC: 20506
