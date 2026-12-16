@@ -1,10 +1,10 @@
-## Interface: 120107, 120200, 16001
+## Interface: 120107, 120200, 16002
 ## Interface-Mainline: 120107, 120200
 ## Interface-Mists: 50504
 ## Interface-Titan: 38001
 ## Interface-TBC: 20506
 ## Interface-Vanilla: 11509
-## Interface-Camelot: 16001
+## Interface-Camelot: 16002
 ## Title: Plater
 ## Notes: Nameplate addon designed for advanced users.
 ## Notes-esES: Addon de placa de nombre diseñado para usuarios avanzados
