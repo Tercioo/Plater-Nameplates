@@ -1385,9 +1385,16 @@ Plater.AnchorNamesByPhraseId = {
 		return unitID and not UnitPlayerControlled (unitID) and UnitIsTapDenied (unitID)
 	end
 
-	--> returns what member from the profile need to be used, since there's entries for in combat and out of combat
-	function Plater.GetHashKey (inCombat) --private
-		if (inCombat or (inCombat == nil and PLAYER_IN_COMBAT)) then
+	--Keep the unit's actual state for threat and scripts. Only select the source for presentation.
+	function platerInternal.UseCombatSettings(unitInCombat)
+		if Plater.db.profile.use_player_combat_state or unitInCombat == nil then
+			return PLAYER_IN_COMBAT
+		end
+		return unitInCombat
+	end
+
+	function Plater.GetHashKey (inCombat, forceCombat) --private
+		if forceCombat or platerInternal.UseCombatSettings(inCombat) then
 			return "cast_incombat", "health_incombat", "mana_incombat"
 		else
 			return "cast", "health", "mana"
@@ -6937,21 +6944,12 @@ end
 		local buffFrame1 = unitFrame.BuffFrame
 		local buffFrame2 = unitFrame.BuffFrame2
 		
-		local isInCombat = profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat
-		
-		--use in combat bars when in pvp
-		if (plateFrame.actorType == ACTORTYPE_ENEMY_PLAYER) then
-			if ((Plater.ZoneInstanceType == "pvp" or Plater.ZoneInstanceType == "arena") and DB_PLATE_CONFIG.player.pvp_always_incombat) then
-				isInCombat = true
-			end
-		end
-		
 		local actorType = plateFrame.actorType
-		
-		--get the config for this actor type
-		local plateConfigs = DB_PLATE_CONFIG [actorType]
-		--get the config key based if the player is in combat
-		local castBarConfigKey, healthBarConfigKey, manaConfigKey = Plater.GetHashKey (isInCombat)
+		local plateConfigs = DB_PLATE_CONFIG[actorType]
+		local forceCombat = actorType == ACTORTYPE_ENEMY_PLAYER
+			and (Plater.ZoneInstanceType == "pvp" or Plater.ZoneInstanceType == "arena")
+			and DB_PLATE_CONFIG.player.pvp_always_incombat
+		local castBarConfigKey, healthBarConfigKey, manaConfigKey = Plater.GetHashKey(unitFrame.InCombat, forceCombat)
 
 		local healthBarWidth, healthBarHeight = unitFrame.customHealthBarWidth or plateConfigs [healthBarConfigKey][1], unitFrame.customHealthBarHeight or plateConfigs [healthBarConfigKey][2]
 		local castBarWidth, castBarHeight = unitFrame.customCastBarWidth or plateConfigs [castBarConfigKey][1], unitFrame.customCastBarHeight or plateConfigs [castBarConfigKey][2]
@@ -7530,8 +7528,11 @@ end
 			
 			local wasCombat = unitFrame.InCombat
 			unitFrame.InCombat = UnitAffectingCombat (tickFrame.unit) or (Plater.ForceInCombatUnits[unitFrame [MEMBER_NPCID]] and PLAYER_IN_COMBAT) or false
-			if wasCombat ~= unitFrame.InCombat then
-				Plater.UpdatePlateSize (tickFrame.PlateFrame)
+			if wasCombat ~= unitFrame.InCombat and not profile.use_player_combat_state then
+				Plater.UpdatePlateSize(tickFrame.PlateFrame)
+				if DB_TARGET_SHADY_COMBATONLY and not unitFrame[MEMBER_TARGET] then
+					platerInternal.UpdateNonTargetShade(tickFrame.PlateFrame)
+				end
 			end
 			
 			--check aggro if is in combat
@@ -7545,7 +7546,7 @@ end
 			Plater.CheckRange (tickFrame.PlateFrame, (deltaTime == 999))
 			
 			--if not in combat, check if can show the percent health out of combat
-			if (actorTypeDBConfig.percent_text_enabled and (((profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat)) or actorTypeDBConfig.percent_text_ooc)) then
+			if platerInternal.ShowLifePercent(unitFrame, actorTypeDBConfig) then
 				Plater.UpdateLifePercentText (healthBar, unitFrame.unit, actorTypeDBConfig.percent_show_health, actorTypeDBConfig.percent_show_percent, actorTypeDBConfig.percent_text_show_decimals)
 				healthBar.lifePercent:Show()
 			else
@@ -8165,6 +8166,16 @@ end
 		end
 	end
 
+	function platerInternal.UpdateNonTargetShade(plateFrame)
+		if DB_TARGET_SHADY_ENABLED and not plateFrame.IsSelf
+			and (not DB_TARGET_SHADY_COMBATONLY or platerInternal.UseCombatSettings(plateFrame.unitFrame.InCombat)) then
+			plateFrame.Obscured:SetAlpha(DB_TARGET_SHADY_ALPHA)
+			plateFrame.Obscured:Show()
+		else
+			plateFrame.Obscured:Hide()
+		end
+	end
+
 	-- ~target ~selection
 	function Plater.UpdateTarget (plateFrame) --private
 		Plater.StartLogPerformanceCore("Plater-Core", "Update", "UpdateTarget")
@@ -8244,12 +8255,7 @@ end
 				unitFrame.IsTarget = false
 			end
 			
-			if (DB_TARGET_SHADY_ENABLED and (not DB_TARGET_SHADY_COMBATONLY or (profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat)) and not plateFrame.IsSelf) then
-				plateFrame.Obscured:Show()
-				plateFrame.Obscured:SetAlpha (DB_TARGET_SHADY_ALPHA)
-			else
-				plateFrame.Obscured:Hide()
-			end
+			platerInternal.UpdateNonTargetShade(plateFrame)
 			
 			Plater.UpdateUIParentLevels (unitFrame)
 		end
@@ -8812,18 +8818,13 @@ end
 		fontString:SetAlpha(plateConfigs.percent_text_alpha)
 	end
 
-	--check if the life percent should be showing for this nameplate
-	--self is plateFrame
+	function platerInternal.ShowLifePercent(unitFrame, config)
+		return config.percent_text_enabled and (config.percent_text_ooc or platerInternal.UseCombatSettings(unitFrame.InCombat))
+	end
+
 	function Plater.UpdateLifePercentVisibility (self)
-		local plateConfigs = Plater.GetSettings (self)
-		
-		if (plateConfigs.percent_text_enabled) then
-			--can show out of combat? or if the player is in combat
-			if ((Plater.db.profile.use_player_combat_state and PLAYER_IN_COMBAT or self.unitFrame.InCombat) or plateConfigs.percent_text_ooc) then
-				self.unitFrame.healthBar.lifePercent:Show()
-			else
-				self.unitFrame.healthBar.lifePercent:Hide()
-			end
+		if platerInternal.ShowLifePercent(self.unitFrame, Plater.GetSettings(self)) then
+			self.unitFrame.healthBar.lifePercent:Show()
 		else
 			self.unitFrame.healthBar.lifePercent:Hide()
 		end
@@ -8929,20 +8930,11 @@ end
 			return
 		end
 		
-		local actorTypeDBConfig = DB_PLATE_CONFIG [unitFrame.actorType]
-		if (Plater.db.profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat) then
-			if (actorTypeDBConfig.percent_text_enabled) then
-				Plater.UpdateLifePercentText (unitFrame.healthBar, unitFrame.unit, actorTypeDBConfig.percent_show_health, actorTypeDBConfig.percent_show_percent, actorTypeDBConfig.percent_text_show_decimals)
-			else
-				unitFrame.healthBar.lifePercent:Hide()
-			end
+		local config = DB_PLATE_CONFIG[unitFrame.actorType]
+		if platerInternal.ShowLifePercent(unitFrame, config) then
+			Plater.UpdateLifePercentText(unitFrame.healthBar, unitFrame.unit, config.percent_show_health, config.percent_show_percent, config.percent_text_show_decimals)
 		else
-			--if not in combat, check if can show the percent health out of combat
-			if (actorTypeDBConfig.percent_text_enabled and actorTypeDBConfig.percent_text_ooc) then
-				Plater.UpdateLifePercentText (unitFrame.healthBar, unitFrame.unit, actorTypeDBConfig.percent_show_health, actorTypeDBConfig.percent_show_percent, actorTypeDBConfig.percent_text_show_decimals)
-			else
-				unitFrame.healthBar.lifePercent:Hide()
-			end
+			unitFrame.healthBar.lifePercent:Hide()
 		end
 	end
 		
