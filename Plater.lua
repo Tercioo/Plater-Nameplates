@@ -8034,21 +8034,22 @@ end
 							--check if can check for no tank aggro
 							if (DB_AGGRO_CAN_CHECK_NOTANKAGGRO) then
 								if IS_WOW_PROJECT_MIDNIGHT then
-									local hasTankAggro = false
-									local inRaid = IsInRaid()
-									for unit in pairs(TANK_CACHE or {}) do
-										if UnitIsVisible(unit) and not UnitIsUnit (unit, "player") then
-											local unitThreatLevel = UnitThreatSituation(unit, unitId)
-            								if unitThreatLevel and unitThreatLevel >= 2 then
-												hasTankAggro = true
+									local showNoTank = true
+									for unit, isTank in pairs(TANK_CACHE) do
+										if isTank and unit ~= "player" and UnitIsVisible(unit) then
+											-- Without a mob token this returns the tank's highest threat on any enemy.
+											local unitThreatLevel = UnitThreatSituation(unit, self.displayedUnit)
+											if issecretvalue(unitThreatLevel) or (unitThreatLevel and unitThreatLevel >= 2) then
+												showNoTank = false
 												break
 											end
 										end
 									end
-									if hasTankAggro then
-										set_aggro_color (self, unpack (colorToUse))
-									else
+									if showNoTank then
+										self.isGoodAggroState = false
 										set_aggro_color (self, unpack (DB_AGGRO_DPS_COLORS.notontank))
+									else
+										set_aggro_color (self, unpack (colorToUse))
 									end			
 								else
 									local unitTarget = UnitName (self.targetUnitID)
