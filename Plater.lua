@@ -1158,6 +1158,14 @@ Plater.AnchorNamesByPhraseId = {
 	end
 
 	-- ~tank --todo: make these functions be inside the Plater object
+	function platerInternal.IsPlayerInTankForm()
+		local formId = GetShapeshiftFormID()
+		if Plater.PlayerClass == "DRUID" then
+			return formId == 5 or formId == 8 -- Bear or Dire Bear
+		end
+		return Plater.PlayerClass == "WARRIOR" and formId == 18 -- Defensive Stance
+	end
+
 	function platerInternal.GetAssignedRole(unit)
 		local role = UnitGroupRolesAssigned(unit)
 		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(role) then
@@ -1209,9 +1217,13 @@ Plater.AnchorNamesByPhraseId = {
 				if not playerIsTank and GetPartyAssignment then
 					playerIsTank = GetPartyAssignment("MAINTANK", "player") or false
 				end
-				if not playerIsTank and IS_WOW_PROJECT_CLASSIC_MOP and GetSpecialization and GetSpecializationRole then
-					local spec = GetSpecialization()
-					playerIsTank = spec and GetSpecializationRole (spec) == "TANK"
+				-- Forever exposes group roles even when no role has been assigned.
+				-- Only use form/stance as a fallback in grouped PvE instances.
+				if IS_WOW_PROJECT_FOREVER and not playerIsTank and (not assignedRole or assignedRole == "NONE") and IsInGroup() then
+					local inInstance, instanceType = IsInInstance()
+					if inInstance and (instanceType == "party" or instanceType == "raid") then
+						return platerInternal.IsPlayerInTankForm()
+					end
 				end
 				return playerIsTank
 			end
@@ -1221,12 +1233,8 @@ Plater.AnchorNamesByPhraseId = {
 		
 			if not hasTankAura then
 				local playerClass = Plater.PlayerClass
-				if playerClass == "WARRIOR" then
-					local stance = GetShapeshiftFormID() --18 is def, 24 is glad
-					playerIsTank = stance == 18 or ((not stance == 24) and IsEquippedItemType("Shields")) -- Defensive Stance or shield (and not glad)
-				elseif playerClass == "DRUID" then
-					local formId = GetShapeshiftFormID()
-					playerIsTank = (formId == 5) or (formId == 8) -- Bear Form or Dire Bear Form...
+				if playerClass == "WARRIOR" or playerClass == "DRUID" then
+					playerIsTank = platerInternal.IsPlayerInTankForm()
 				elseif playerClass == "PALADIN" then
 					for i=1,40 do
 					  local spellId = select(10, UnitBuff("player",i))
@@ -2295,6 +2303,8 @@ Plater.AnchorNamesByPhraseId = {
 			platerInternal.Interrupts.Refresh()
 		end,
 		
+		PLAYER_ROLES_ASSIGNED = Plater.RefreshTankCache,
+
 		GROUP_ROSTER_UPDATE = function()
 			if (platerInternal.last_GROUP_ROSTER_UPDATE + 2) > GetTime() or platerInternal.has_GROUP_ROSTER_UPDATE_Scheduled then
 				if not platerInternal.has_GROUP_ROSTER_UPDATE_Scheduled then
@@ -5089,6 +5099,9 @@ function Plater.OnInit() --private --~oninit ~init
 		Plater.EventHandlerFrame:RegisterEvent ("UI_SCALE_CHANGED")
 		
 		Plater.EventHandlerFrame:RegisterEvent ("GROUP_ROSTER_UPDATE")
+		if IS_WOW_PROJECT_FOREVER then
+			Plater.EventHandlerFrame:RegisterEvent ("PLAYER_ROLES_ASSIGNED")
+		end
 		
 		Plater.EventHandlerFrame:RegisterEvent ("UNIT_PET")
 		
