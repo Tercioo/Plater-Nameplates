@@ -5956,13 +5956,17 @@ function Plater.OnInit() --private --~oninit ~init
 				local shouldRunCastStartHook = false
 				
 				if (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_EMPOWER_START") then
-					local unitCast = unit
-					if (unitCast ~= self.unit) then
-						return
-					end
+					--DF can reject a filtered or expired cast before this post-hook runs.
+					if unit ~= self.unit or not (self.casting or self.channeling) then return end
 
 					--A chained cast can start before the previous bar has faded out.
 					if self.platerCastActive then
+						local castID, spellID, castBarID = ...
+						if IS_WOW_PROJECT_MIDNIGHT_API then
+							if castBarID and castBarID ~= self.castBarID then return end
+						elseif spellID and castID and self.castID and castID ~= self.castID then
+							return
+						end
 						self:OnHideWidget()
 					end
 					self.platerCastActive = true
@@ -5971,7 +5975,6 @@ function Plater.OnInit() --private --~oninit ~init
 					self.Text:Show()
 					
 					local curTime = GetTime()
-					--local name, text, texture, startTime, endTime, isTradeSkill, castID, notInterruptible, spellId = UnitCastingInfo (unitCast)
 					self.SpellName = 		self.spellName
 					self.SpellNameRenamed = self.spellName
 					self.SpellID = 		self.spellID
