@@ -9321,7 +9321,13 @@ end
 			end
 		
 			-- handle own pets separately, including nazjatar guardians
-			if ((IS_WOW_PROJECT_MIDNIGHT and UnitIsUnit(unitFrame [MEMBER_UNITID], "playerpet")) or (not IS_WOW_PROJECT_MIDNIGHT and Plater.PlayerPetCache [unitFrame [MEMBER_GUID]]) and not plateFrame.isBattlePet) then
+			local isPlayerPet
+			if IS_WOW_PROJECT_MIDNIGHT then
+				isPlayerPet = platerInternal.IsPrimaryPet(unitFrame[MEMBER_UNITID])
+			else
+				isPlayerPet = Plater.PlayerPetCache[unitFrame[MEMBER_GUID]]
+			end
+			if isPlayerPet and not plateFrame.isBattlePet then
 				if (DB_PLATE_CONFIG [actorType].only_names) then
 					healthBar:Hide()
 					buffFrame:Hide()
@@ -9869,17 +9875,15 @@ end
 		elseif (actorType == ACTORTYPE_ENEMY_NPC) then
 		
 			--is a pet
-			if IS_WOW_PROJECT_MIDNIGHT then
-				local unitID = plateFrame.unitFrame [MEMBER_UNITID]
-				local isPet = UnitIsMinion(unitID) or UnitIsOtherPlayersPet(unitID) or UnitIsUnit("pet", unitID)
-				if not issecretvalue(isPet) and isPet then --MIDNIGHT!!
-					if (config.indicator_pet) then
-						Plater.AddIndicator (plateFrame, "pet")
-					end
+			if config.indicator_pet then
+				local isPet
+				if IS_WOW_PROJECT_MIDNIGHT then
+					isPet = platerInternal.IsPetUnit(plateFrame.unitFrame[MEMBER_UNITID])
+				else
+					isPet = PET_CACHE[plateFrame[MEMBER_GUID]]
 				end
-			elseif (PET_CACHE [plateFrame [MEMBER_GUID]]) then
-				if (config.indicator_pet) then
-					Plater.AddIndicator (plateFrame, "pet")
+				if isPet then
+					Plater.AddIndicator(plateFrame, "pet")
 				end
 			end
 
@@ -10848,15 +10852,24 @@ end
 		return npcId
 	end
 	
+	--UnitIsUnit may return a restricted boolean even when the minion flag is public.
+	function platerInternal.IsPrimaryPet(unit)
+		if issecretvalue(unit) or not unit then return false end
+		local isPet = UnitIsUnit("pet", unit)
+		return not issecretvalue(isPet) and isPet
+	end
+
+	function platerInternal.IsPetUnit(unit)
+		if issecretvalue(unit) or not unit then return false end
+		return UnitIsMinion(unit) or UnitIsOtherPlayersPet(unit) or platerInternal.IsPrimaryPet(unit)
+	end
+
 	function Plater.GetUnitType (plateFrame)
 		if (plateFrame ["namePlateClassification"] == "minus") then
 			return "minus"
 			
 		elseif IS_WOW_PROJECT_MIDNIGHT then
-			local unitID = plateFrame.unitFrame [MEMBER_UNITID]
-			local isPet = UnitIsMinion(unitID) or UnitIsOtherPlayersPet(unitID) or UnitIsUnit("pet", unitID)
-			if issecretvalue(isPet) then return "normal" end --MIDNIGHT!!
-			if isPet then
+			if platerInternal.IsPetUnit(plateFrame.unitFrame[MEMBER_UNITID]) then
 				return "pet"
 			end
 			
@@ -10869,11 +10882,25 @@ end
 	end
 	
 	--returns isPet, isPlayerPet, PET_CACHE-entry (if existing)
-	function Plater.IsUnitPet (unitFrame) 
+	function Plater.IsUnitPet (unitFrame)
 		if not unitFrame then return false, false, nil end
-		local entry = PET_CACHE [unitFrame.PlateFrame [MEMBER_GUID]]
-		if (entry) then
-			return true, Plater.PlayerPetCache [unitFrame.PlateFrame [MEMBER_GUID]] and true or false, entry
+		local guid = unitFrame.PlateFrame and unitFrame.PlateFrame[MEMBER_GUID]
+		if guid and (not IS_WOW_PROJECT_MIDNIGHT or not issecretvalue(guid)) then
+			local entry = PET_CACHE[guid]
+			if entry then
+				return true, Plater.PlayerPetCache[guid] and true or false, entry
+			end
+		end
+
+		--A pet can still be identifiable without a readable GUID or tooltip.
+		if IS_WOW_PROJECT_MIDNIGHT then
+			local unit = unitFrame[MEMBER_UNITID]
+			if platerInternal.IsPrimaryPet(unit) then
+				return true, true, nil
+			elseif unit and not issecretvalue(unit) and (UnitIsMinion(unit) or UnitIsOtherPlayersPet(unit)) then
+				local owned = UnitIsOwnerOrControllerOfUnit("player", unit)
+				return true, not issecretvalue(owned) and owned, nil
+			end
 		end
 		return false, false, nil
 	end
@@ -11249,14 +11276,31 @@ end
 	end)
 
 	Plater.NpcBlackList = {} 
+	--Treat localized text around the owner's name literally, including pattern characters.
+	function platerInternal.MatchPetOwner(text, title)
+		if not title then return end
+		local prefix, suffix = title:match("^(.-)%%1?%$?s(.*)$")
+		if not prefix or #text <= #prefix + #suffix then return end
+		local last = #text - #suffix
+		if text:sub(1, #prefix) == prefix and text:sub(last + 1) == suffix then
+			return text:sub(#prefix + 1, last)
+		end
+	end
+
 	function Plater.ForceFindPetOwner (serial, unitID) --private
+		if (IS_WOW_PROJECT_MIDNIGHT_API and issecretvalue(serial)) or not serial or serial == "" then
+			return
+		end
+		if IS_WOW_PROJECT_MIDNIGHT and not platerInternal.IsPetUnit(unitID) then
+			return
+		end
+
 		Plater.StartLogPerformanceCore("Plater-Core", "Update", "ForceFindPetOwner")
 		
 		local petName,text1
 		local cbMode = tonumber(GetCVar("colorblindMode")) or 0
 		if IS_WOW_PROJECT_MIDNIGHT_API and C_TooltipInfo then
-			if issecretvalue(serial) then return end
-			local tooltipData = C_TooltipInfo.GetHyperlink ("unit:" .. serial or "")
+			local tooltipData = C_TooltipInfo.GetHyperlink("unit:" .. serial)
 			if tooltipData then
 				local lines = tooltipData.lines
 				
@@ -11267,7 +11311,7 @@ end
 		else
 			local tooltipFrame = PlaterPetOwnerFinder or CreateFrame ("GameTooltip", "PlaterPetOwnerFinder", nil, "GameTooltipTemplate")
 			tooltipFrame:SetOwner (WorldFrame, "ANCHOR_NONE")
-			tooltipFrame:SetHyperlink ("unit:" .. serial or "")
+			tooltipFrame:SetHyperlink("unit:" .. serial)
 			
 			local petNameLine = _G ["PlaterPetOwnerFinderTextLeft1"]
 			petName = petNameLine and petNameLine:GetText()
@@ -11275,40 +11319,45 @@ end
 			text1 = line1 and line1:GetText()
 		end
 		
-		local isPlayerPet = false
-		local isOtherPet = false
-		local ownerName
-		
-		if issecretvalue(text1) then return end
-		if (text1 and text1 ~= "") then
-			local pName = GetUnitName ("player", true)
-			local playerName = pName:gsub ("%-.*", "") --remove realm name
-			if (text1:find (playerName)) then
-				isPlayerPet = true
-				ownerName = playerName
-			else
-				ownerName = (string.match(text1, string.gsub(UNITNAME_TITLE_PET, "%%s", "(%.*)")) or string.match(text1, string.gsub(UNITNAME_TITLE_MINION, "%%s", "(%.*)")) or string.match(text1, string.gsub(UNITNAME_TITLE_GUARDIAN, "%%s", "(%.*)")))
-				if ownerName then
-					isOtherPet = true
+		if not issecretvalue(text1) and not issecretvalue(petName) and text1 and petName then
+			local ownerName = platerInternal.MatchPetOwner(text1, UNITNAME_TITLE_PET)
+				or platerInternal.MatchPetOwner(text1, UNITNAME_TITLE_MINION)
+				or platerInternal.MatchPetOwner(text1, UNITNAME_TITLE_GUARDIAN)
+			local ownerGUID, isPlayerPet
+
+			if IS_WOW_PROJECT_MIDNIGHT then
+				ownerGUID = UnitOwnerGUID(unitID)
+				if issecretvalue(ownerGUID) then
+					ownerGUID = nil
+				end
+				if ownerGUID and not issecretvalue(Plater.PlayerGUID) then
+					isPlayerPet = ownerGUID == Plater.PlayerGUID
+				else
+					isPlayerPet = platerInternal.IsPrimaryPet(unitID)
+				end
+				if isPlayerPet then
+					ownerName = GetUnitName("player", true)
+				end
+			elseif ownerName then
+				--A substring match would classify Annette's pet as Ann's.
+				local playerName = GetUnitName("player", true)
+				isPlayerPet = playerName and (ownerName == playerName or ownerName == playerName:gsub("%-.*", ""))
+				if isPlayerPet then
+					ownerGUID = UnitGUID("player")
+				elseif UnitExists(ownerName) then
+					ownerGUID = UnitGUID(ownerName)
 				end
 			end
-		end
-		
-		if issecretvalue(petName) then return end
-		if (isPlayerPet or isOtherPet) and petName then
-			local entry = {ownerGUID = IS_WOW_PROJECT_MIDNIGHT and UnitOwnerGUID(unitID) or isPlayerPet and UnitGUID("player") or ownerName and UnitExists(ownerName) and UnitGUID(ownerName) or nil, ownerName = ownerName, petName = petName, time = time()}
-			
-			if (isPlayerPet) then
-				PET_CACHE [serial] = entry
-				Plater.PlayerPetCache [serial] = entry
-			elseif (isOtherPet) then
-				--ViragDevTool_AddData({serial = serial, entry = entry, tooltipFrame = tooltipFrame}, "pet")
-				PET_CACHE [serial] = entry
+
+			if not issecretvalue(ownerName) and ownerName then
+				local entry = {ownerGUID = ownerGUID, ownerName = ownerName, petName = petName, time = time()}
+				PET_CACHE[serial] = entry
+				Plater.PlayerPetCache[serial] = isPlayerPet and entry or nil
+			else
+				Plater.NpcBlackList[serial] = true
 			end
-		else
-			Plater.NpcBlackList [serial] = true
 		end
-		
+
 		Plater.EndLogPerformanceCore("Plater-Core", "Update", "ForceFindPetOwner")
 	end
 	
