@@ -5525,6 +5525,8 @@ function Plater.OnInit() --private --~oninit ~init
 
 				castBar.spellName = 		spellName
 				castBar.spellID = 			116
+				castBar.interrupted = nil
+				castBar.interruptedBy = nil
 				castBar.spellTexture = 		spellIcon
 				castBar.spellStartTime = 	curTime
 				castBar.spellEndTime = 		curTime + castBar.maxValue
@@ -5977,6 +5979,10 @@ function Plater.OnInit() --private --~oninit ~init
 					if IS_WOW_PROJECT_MIDNIGHT then
 						self.SpellStartTime = self.spellStartTime or GetTimePreciseSec() * 1000
 						self.SpellEndTime = self.spellEndTime or GetTimePreciseSec() * 1000
+					elseif self.durationObject then
+						--Classic clients with the new timer API still expose seconds to scripts.
+						self.SpellStartTime = self.durationObject:GetStartTime()
+						self.SpellEndTime = self.durationObject:GetEndTime()
 					else
 						self.SpellStartTime = self.spellStartTime or curTime
 						self.SpellEndTime = self.spellEndTime or curTime
@@ -6000,8 +6006,7 @@ function Plater.OnInit() --private --~oninit ~init
 					self.FrameOverlay:SetBackdropBorderColor (0, 0, 0, 0)
 					
 					local profile = Plater.db.profile
-					local isInCombat = profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat
-					
+
 					--reset spark color and size
 					self.Spark:SetVertexColor(unpack(profile.cast_statusbar_spark_color))
 					self.Spark:SetAlpha (profile.cast_statusbar_spark_alpha)
@@ -6049,7 +6054,8 @@ function Plater.OnInit() --private --~oninit ~init
 						end
 					
 					
-						if (self.SpellNameRenamed == self.SpellName or Plater.db.profile.bossmod_castrename_priority) and Plater.db.profile.bossmod_support_enabled and Plater.db.profile.bossmod_castrename_enabled then
+						if profile.bossmod_support_enabled and profile.bossmod_castrename_enabled
+						and (profile.bossmod_castrename_priority or (not issecretvalue(self.SpellName) and self.SpellNameRenamed == self.SpellName)) then
 							local bmSpellName = ((BigWigsAPI and BigWigsAPI.GetSpellRename and BigWigsAPI.GetSpellRename(self.spellID)) or (DBM and DBM.GetAltSpellName and DBM:GetAltSpellName(self.spellID))) or nil
 							if bmSpellName then
 								self.SpellNameRenamed = bmSpellName
@@ -6222,9 +6228,9 @@ function Plater.OnInit() --private --~oninit ~init
 						--get the script object of the aura which will be showing in this icon frame
 						local globalScriptObject = SCRIPT_CASTBAR_TRIGGER_CACHE[self.SpellName]
 
-						--check if this aura has a custom script
-						--if not IS_WOW_PROJECT_MIDNIGHT and (globalScriptObject and self.SpellEndTime and GetTime() < self.SpellEndTime and (self.casting or self.channeling) and not self.IsInterrupted) then
-						if (globalScriptObject and self.SpellEndTime and GetTime() < self.SpellEndTime and (self.casting or self.channeling) and not self.IsInterrupted) then
+						--DF tracks the active cast on timer-based bars. Their timestamps can be secret.
+						if globalScriptObject and self.platerCastActive and (self.casting or self.channeling) and not self.IsInterrupted
+							and (IS_WOW_PROJECT_MIDNIGHT_API or (self.SpellEndTime and GetTime() < self.SpellEndTime)) then
 							--stored information about scripts
 							local scriptContainer = self:ScriptGetContainer()
 							--get the info about this particularly script
@@ -6245,20 +6251,23 @@ function Plater.OnInit() --private --~oninit ~init
 							scriptEnv._CanStealOrPurge = self.CanStealOrPurge
 							scriptEnv._AuraType = self.AuraType
 							
-							if (self.casting) then
+							if IS_WOW_PROJECT_MIDNIGHT_API then
+								scriptEnv._CastPercent = self.durationObject and self.durationObject:EvaluateElapsedPercent(CurveConstants.ScaleTo100)
+							elseif not self.maxValue or self.maxValue <= 0 then
+								scriptEnv._CastPercent = nil
+							elseif self.casting or self.empowered then
 								scriptEnv._CastPercent = self.value / self.maxValue * 100
-								
-							elseif (self.channeling) then
-								scriptEnv._CastPercent = math.abs (self.value - self.maxValue) / self.maxValue * 100
+							else
+								scriptEnv._CastPercent = math.abs(self.value - self.maxValue) / self.maxValue * 100
 							end
-						
+
 							--run onupdate script
 							self:ScriptRunOnUpdate (scriptInfo)
 						end
 					end
 					
 					--hooks
-					if (HOOK_CAST_UPDATE.ScriptAmount > 0) then
+					if (self.platerCastActive and HOOK_CAST_UPDATE.ScriptAmount > 0) then
 						for i = 1, HOOK_CAST_UPDATE.ScriptAmount do
 							local globalScriptObject = HOOK_CAST_UPDATE [i]
 							local unitFrame = self.unitFrame
@@ -11045,28 +11054,28 @@ end
 				PlaterDB.InterruptableSpells[interruptedSpellID] = true
 			end
 
-			--~interrupt
-			local name = sourceName
-			for _, plateFrame in ipairs (Plater.GetAllShownPlates()) do
-				local unitFrame = plateFrame.unitFrame
-				local castBar = unitFrame.castBar
-				if (unitFrame.PlaterOnScreen and castBar:IsShown()) then
-					if plateFrame[MEMBER_GUID] == targetGUID and (not interruptedSpellID or not castBar.SpellID or castBar.SpellID == interruptedSpellID) then
-						--get owner name if a pet interrupted
-						local petOwnerTable = PET_CACHE[sourceGUID]
-						if (petOwnerTable) then
-							name = petOwnerTable.ownerName or name
-							sourceGUID = petOwnerTable.ownerGUID or sourceGUID
-						end
-						if name and DB_USE_CUSTOM_NAMES then
-							name = LibCustomNames.Get (name)
-						end
-						if name and DB_USE_NAME_TRANSLIT then
-							name = LibTranslit:Transliterate(name, TRANSLIT_MARK)
-						end
-						Plater.SetCastBarInterruptedState(unitFrame, sourceGUID, name)
-						break
+			if not targetGUID then return end
+			for _, plateFrame in ipairs(Plater.GetAllShownPlates()) do
+				if plateFrame[MEMBER_GUID] == targetGUID then
+					local unitFrame = plateFrame.unitFrame
+					local castBar = unitFrame and unitFrame.castBar
+					if not castBar or not unitFrame.PlaterOnScreen or not castBar:IsShown() then return end
+					if interruptedSpellID and castBar.SpellID and castBar.SpellID ~= interruptedSpellID then return end
+
+					--Report the owner for pet interrupts, using the configured name format.
+					local petOwner = PET_CACHE[sourceGUID]
+					if petOwner then
+						sourceName = petOwner.ownerName or sourceName
+						sourceGUID = petOwner.ownerGUID or sourceGUID
 					end
+					if sourceName and DB_USE_CUSTOM_NAMES then
+						sourceName = LibCustomNames.Get(sourceName)
+					end
+					if sourceName and DB_USE_NAME_TRANSLIT then
+						sourceName = LibTranslit:Transliterate(sourceName, TRANSLIT_MARK)
+					end
+					Plater.SetCastBarInterruptedState(unitFrame, sourceGUID, sourceName)
+					return
 				end
 			end
 		end,
