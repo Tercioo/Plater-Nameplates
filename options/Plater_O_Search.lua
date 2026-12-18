@@ -1,12 +1,9 @@
 
 local addonId, platerInternal = ...
 
-local Plater = Plater
 ---@type detailsframework
 local DF = DetailsFramework
 local _
-
-local TAB_INDEX_SEARCH = 26
 
 function platerInternal.CreateSearchOptions()
     local searchFrame = PlaterOptionsPanelContainerSearchFrame
@@ -68,7 +65,6 @@ function platerInternal.CreateSearchOptions()
     end
 
     local startX, startY, heightSize = 10, platerInternal.optionsYStart, 755
-    local highlightColorLastCombat = {1, 1, .2, .25}
 
     --templates
     local options_text_template = DF:GetTemplate ("font", "OPTIONS_FONT_TEMPLATE")
@@ -93,80 +89,56 @@ function platerInternal.CreateSearchOptions()
 	local optionsWildCardFrame = CreateFrame("frame", "$parentWildCardOptionsFrame", searchFrame, BackdropTemplateMixin and "BackdropTemplate")
 	optionsWildCardFrame:SetAllPoints()
 
-	--all settings tables
-	local allTabSettings = PlaterOptionsPanelFrame.AllSettingsTable
+	local function matches(setting, query, language)
+		--Group names are internal layout keys. Only search visible controls.
+		if setting.type == "group" or type(setting.name) ~= "string" then
+			return false
+		end
 
-	local allTabHeaders = { --~changeindex2
-		mainFrame.AllButtons [1].button.text:GetText(), -- general
-		mainFrame.AllButtons [2].button.text:GetText(), -- threat & aggro
-		mainFrame.AllButtons [3].button.text:GetText(), -- target
-		mainFrame.AllButtons [4].button.text:GetText(), -- cast bar
-		mainFrame.AllButtons [5].button.text:GetText(), -- level & strata
-		mainFrame.AllButtons [8].button.text:GetText(), -- personal bar
-		mainFrame.AllButtons [9].button.text:GetText(), -- buff settings
-		--10 aura filter
-		mainFrame.AllButtons [11].button.text:GetText(), -- buff special
-		--mainFrame.AllButtons [12].button.text:GetText(), -- ghost auras
-		mainFrame.AllButtons [13].button.text:GetText(), -- enemy npc
-		mainFrame.AllButtons [14].button.text:GetText(), -- enemy player
-		mainFrame.AllButtons [15].button.text:GetText(), -- friendly npc
-		mainFrame.AllButtons [16].button.text:GetText(), -- friendly player
-		--17 18 19 has no options (npc colors, cast colors, aura list)
-		--mainFrame.AllButtons [20].button.text:GetText(), -- spell feedback (animations)
-		mainFrame.AllButtons [21].button.text:GetText(), -- auto
-		--22 profiles
-		mainFrame.AllButtons [23].button.text:GetText(), -- advanced
-		--mainFrame.AllButtons [24].button.text:GetText(), -- resources
-		--25 wago imports
-		--26 search
-		--27 plugins
-		mainFrame.AllButtons [28].button.text:GetText(), -- bossmods
-	}
+		local name = setting.name
+		local phrase = name:match("@(.-)@") or name
+		local displayName = language[phrase] or name
+		return displayName:lower():find(query, 1, true) or (displayName ~= name and name:lower():find(query, 1, true))
+	end
 
-	--this table will hold all options
-	local allOptions = {}
-	--start the fill process filling 'allOptions' with each individual option from each tab
-	for i = 1, #allTabSettings do
-		local tabSettings = allTabSettings[i]
-		local lastLabel = nil
-		for k, setting in pairs(tabSettings) do
-			if (type(setting) == "table") then
-				if (setting.type == "label") then
-					lastLabel = setting
-				end
-				if (setting.name) then
-					allOptions[#allOptions+1] = {setting = setting, label = lastLabel, header = allTabHeaders[i] }
+	local function addTabMatches(options, settings, header, query, language)
+		local label
+		local showHeader = true
+		for _, setting in ipairs(settings) do
+			if not setting.hidden and not setting.novolatile then
+				if setting.type == "label" then
+					label = setting
+				elseif matches(setting, query, language) then
+					if showHeader then
+						if #options > 0 then
+							options[#options+1] = {type = "label", get = function() return "" end, text_template = options_text_template}
+						end
+						options[#options+1] = {type = "label", get = function() return header end, text_template = {color = "gold", size = 14, font = DF:GetBestFontForLanguage()}}
+						showHeader = false
+					end
+
+					--BuildMenuVolatile writes .widget onto each entry. Leave the original tab's bindings intact.
+					if label then
+						options[#options+1] = CopyTable(label, true)
+						label = nil
+					end
+					options[#options+1] = CopyTable(setting, true)
 				end
 			end
 		end
 	end
 
-	searchBox:SetHook("OnEnterPressed", function(self)
+	searchBox:SetHook("OnEnterPressed", function()
 		local options = {}
+		local query = string.lower(searchBox.text)
 
-		local searchingText = string.lower(searchBox.text)
-		searchBox:SetFocus(false)
-
-		local lastTab = nil
-		local lastLabel = nil
-		if searchingText and searchingText ~= "" then
-			for i = 1, #allOptions do
-				local optionData = allOptions[i]
-				local optionName = string.lower(optionData.setting.name)
-				if (optionName:find(searchingText)) then
-					if optionData.header ~= lastTab then
-						if lastTab ~= nil then
-							options[#options+1] = {type = "label", get = function() return "" end, text_template = DF:GetTemplate("font", "OPTIONS_FONT_TEMPLATE")} -- blank
-						end
-						options[#options+1] = {type = "label", get = function() return optionData.header end, text_template = {color = "gold", size = 14, font = DF:GetBestFontForLanguage()}}
-						lastTab = optionData.header
-						lastLabel = nil
-					end
-					if optionData.label ~= lastLabel then
-						options[#options+1] = optionData.label
-						lastLabel = optionData.label
-					end
-					options[#options+1] = optionData.setting
+		if query ~= "" then
+			local language = DF.Language.GetLanguageTable(addonId)
+			--Use tab order even when the user opened some on-demand tabs before Search.
+			for index, tabFrame in ipairs(mainFrame.AllFrames) do
+				local settings = PlaterOptionsPanelFrame.AllSettingsTable[tabFrame]
+				if settings then
+					addTabMatches(options, settings, mainFrame.AllButtons[index].button.text:GetText(), query, language)
 				end
 			end
 		end
@@ -177,11 +149,11 @@ function platerInternal.CreateSearchOptions()
 		DF:BuildMenuVolatile(searchFrame, options, startX, startY-30, heightSize+40, false, options_text_template, options_dropdown_template, options_switch_template, true, options_slider_template, options_button_template, platerInternal.OptionsGlobalCallback)
 	end)
 
-	mainSearchBox:SetHook("OnEnterPressed", function(self)
+	mainSearchBox:SetHook("OnEnterPressed", function()
 		local searchText = mainSearchBox.text
 		searchBox:SetText(searchText)
 		searchBox:RunHooksForWidget("OnEnterPressed")
-		_G["PlaterOptionsPanelContainer"]:SelectTabByIndex(TAB_INDEX_SEARCH)
+		mainFrame:SelectTabByName("SearchFrame")
 	end)
 
     platerInternal.LoadOnDemand_IsLoaded.SearchOptions = true

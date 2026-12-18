@@ -1143,6 +1143,6 @@ function platerInternal.CreateCastBarOptions()
     DF:BuildMenu (castBarFrame, castBar_options, startX-20, startY, heightSize, false, options_text_template, options_dropdown_template, options_switch_template, true, options_slider_template, options_button_template, platerInternal.OptionsGlobalCallback)
 
     platerInternal.LoadOnDemand_IsLoaded.CastOptions = true
-    table.insert(PlaterOptionsPanelFrame.AllSettingsTable, castBar_options)
+    PlaterOptionsPanelFrame.AllSettingsTable[castBarFrame] = castBar_options
     platerInternal.CreateCastBarOptions = function() end
 end
