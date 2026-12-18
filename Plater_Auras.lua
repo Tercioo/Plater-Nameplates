@@ -921,6 +921,8 @@ function Plater.Auras.SetContainerFiltersOutdated()
 	Plater.StartLogPerformanceCore("Plater-Core", "Update", "SetContainerFiltersOutdated")
 	containerConfigCache.candidateFilterIndex = containerConfigCache.candidateFilterIndex + 1
 	containerConfigCache.auraFilterIndex = containerConfigCache.auraFilterIndex + 1
+	-- Active plates and the per-actor cache both use the full options generation.
+	containerConfigCache.containerFullOptionIndex = containerConfigCache.containerFullOptionIndex + 1
 	Plater.EndLogPerformanceCore("Plater-Core", "Update", "SetContainerFiltersOutdated")
 end
 
@@ -2300,12 +2302,10 @@ function reSkinAuraButtons(auraButtons, options)
 	Plater.EndLogPerformanceCore("Plater-Core", "Update", "reSkinAuraButtons")
 end
 
-local function getAuraFrameOptions(frameName, key, auraContainer)
+local function getAuraFrameOptions(frameName)
 	Plater.StartLogPerformanceCore("Plater-Core", "Update", "getAuraFrameOptions")
 	local cachedAuraOptions = containerConfigCache.auraFrameOptions[frameName]
 	if cachedAuraOptions and cachedAuraOptions.optionIndex == containerConfigCache.auraFrameOptionIndex then
-		cachedAuraOptions = DF.table.copy({}, cachedAuraOptions)
-		cachedAuraOptions.initializeFrame = function(auraButton) initAuraFrame(auraButton, frameName, key, auraContainer) end -- this needs to be up to date!
 		Plater.EndLogPerformanceCore("Plater-Core", "Update", "getAuraFrameOptions")
 		return cachedAuraOptions
 	end
@@ -2319,10 +2319,6 @@ local function getAuraFrameOptions(frameName, key, auraContainer)
 		sortDirection = AuraContainerSortDirection.Normal,
 		-- Additional templates inherited by frames created for this filter group. CustomAuraButtonTemplate is always inherited first.
 		templateNames = nil,
-		-- Optional candidate filters applied after the aura filter string.
-		candidateFilters = nil,
-		-- Optional callback invoked after each frame is created.
-		initializeFrame = function(auraButton) initAuraFrame(auraButton, frameName, key, auraContainer) end,
 		-- Optional flow layout settings for this filter group's visible frames.
 		layout = getAuraFrameLayout(frameName),
 		optionIndex = containerConfigCache.auraFrameOptionIndex,
@@ -2338,16 +2334,15 @@ local function getAuraFrameOptions(frameName, key, auraContainer)
 	return auraFrameOptions
 end
 
-local function getFullAuraOptions(frameName, key, auraContainer, actorType, force)
+local function getFullAuraOptions(frameName, actorType, force)
 	Plater.StartLogPerformanceCore("Plater-Core", "Update", "getFullAuraOptions")
 	local cachedAuraOptions = actorType and containerConfigCache.containerFullOptions[actorType][frameName]
-	if not force and cachedAuraOptions and cachedAuraOptions.optionIndex == containerConfigCache.containerFullOptionIndex then
-		cachedAuraOptions.auraFrameOptions.initializeFrame = function(auraButton) initAuraFrame(auraButton, frameName, key, auraContainer) end -- this needs to be up to date!
+	if not force and cachedAuraOptions and cachedAuraOptions.optionsIndex == containerConfigCache.containerFullOptionIndex then
 		Plater.EndLogPerformanceCore("Plater-Core", "Update", "getFullAuraOptions")
 		return cachedAuraOptions
 	end
 	local fullOptions = {
-		auraFrameOptions = getAuraFrameOptions(frameName, key, auraContainer),
+		auraFrameOptions = getAuraFrameOptions(frameName),
 		--processingPolicy = {},
 		layoutGrowth = {},
 		auraFilters = getAuraFilters(frameName, actorType, force),
@@ -2373,6 +2368,14 @@ local function getFullAuraOptions(frameName, key, auraContainer, actorType, forc
 	return fullOptions
 end
 
+-- Frame options are shared across plates. Bind the filters and button initializer on a group-local copy.
+local function addAuraGroup(auraContainer, groupName, filter, frameOptions)
+	local options = CopyTable(frameOptions, true)
+	options.candidateFilters = filter.candidateFilters
+	options.initializeFrame = auraContainer.platerInitializeFrame
+	auraContainer:AddAuraGroup(groupName, filter.filterString, options)
+end
+
 local allocIndex = 1
 --buildGroups gives the container as many aura groups as the actor type that uses the most, a plate taking it then only switches filters.
 --without it the container gets its groups when a plate takes it
@@ -2393,14 +2396,17 @@ local function createAuraContainers(unitFrame, buildGroups)
 		AURA_CONTAINER_CACHE[allocIndex][frameInfo.key] = auraContainer
 
 		auraContainer.frameInfo = frameInfo
+		auraContainer.platerInitializeFrame = function(auraButton)
+			initAuraFrame(auraButton, frameInfo.name, frameInfo.key, auraContainer)
+		end
 		auraContainer.Name = frameInfo.name
 		auraContainer.index = allocIndex
 
-		local options = getFullAuraOptions(frameInfo.name, frameInfo.key, auraContainer, nil)
+		local options = getFullAuraOptions(frameInfo.name, nil)
 		if (buildGroups) then
 			--friendly players use the friendly npc filters
 			for _, actorType in ipairs({"enemynpc", "friendlynpc", "enemyplayer"}) do
-				local actorOptions = getFullAuraOptions(frameInfo.name, frameInfo.key, auraContainer, actorType)
+				local actorOptions = getFullAuraOptions(frameInfo.name, actorType)
 				if (#actorOptions.auraFilters > #options.auraFilters) then
 					options = actorOptions
 				end
@@ -2417,8 +2423,7 @@ local function createAuraContainers(unitFrame, buildGroups)
 			--if DevTool then DevTool:AddData(filter) end
 			index = index + 1
 			local groupName = "group"..index
-			options.auraFrameOptions.candidateFilters = filter.candidateFilters
-			auraContainer:AddAuraGroup(groupName, filter.filterString, options.auraFrameOptions)
+			addAuraGroup(auraContainer, groupName, filter, options.auraFrameOptions)
 			auraContainer.groups[groupName] = true
 			auraContainer:SetAuraGroupLayout(groupName, options.auraFrameOptions.layout)
 		end
@@ -2499,7 +2504,6 @@ function platerInternal.Auras.CreateOldAuraContainers(unitFrame)
 
 	--secondary buff frame
 	local buffFrame2 = CreateFrame ("frame", unitFrame:GetName() .. "BuffFrame2", unitFrame, BackdropTemplateMixin and "BackdropTemplate")
-	buffFrame2 = CreateFrame ("frame", unitFrame:GetName() .. "BuffFrame2", unitFrame, BackdropTemplateMixin and "BackdropTemplate")
 	buffFrame2.amountAurasShown = 0
 	buffFrame2.PlaterBuffList = {}
 	buffFrame2.isNameplate = true
@@ -3239,7 +3243,7 @@ function Plater.CreateOrUpdateAuraContainers(unitFrame, unit, forceFull, forceFi
 				--if force or auraContainer.activeUnit ~= unit or (auraContainer.activeOptionsType ~= unitFrame.ActorType) or (auraContainer.activeOptionsIndex ~= options.optionsIndex) then
 				local shouldUpdate = (auraContainer.activeOptionsType ~= auraActorType) or (auraContainer.activeOptionsIndex ~= containerConfigCache.containerFullOptionIndex)
 				if forceFilters or shouldUpdate or forceLayout then
-					local options = getFullAuraOptions(frameInfo.name, frameInfo.key, auraContainer, auraActorType, forceFull) -- only build when needed
+					local options = getFullAuraOptions(frameInfo.name, auraActorType, forceFilters) -- only build when needed
 					--if DevTool then DevTool:AddData({stack = debugstack(), force = force, shouldUpdate = shouldUpdate, forceLayout = forceLayout, forceFull = forceFull, active = auraContainer.activeOptionsType, current = unitFrame.ActorType, activeIndex = auraContainer.activeOptionsIndex, currentIndex = options.optionsIndex, options = options}, "Updating: " .. unit .. " - " .. frameInfo.key) end
 					if shouldUpdate or forceLayout then
 						Plater.StartLogPerformanceCore("Plater-Core", "Update", "CreateOrUpdateAuraContainers - updatelayout")
@@ -3257,9 +3261,8 @@ function Plater.CreateOrUpdateAuraContainers(unitFrame, unit, forceFull, forceFi
 							local groupName = "group"..index
 							--if DevTool then DevTool:AddData({hasGroup = auraContainer:HasAuraGroup(groupName), auraContainer = auraContainer, unitFrame = unitFrame}, "update-" .. frameInfo.key .. "-" .. (unit or "nil") .. "-" .. groupName) end
 							if not auraContainer.groups[groupName] then
-								options.auraFrameOptions.candidateFilters = filter.candidateFilters
 								Plater.StartLogPerformanceCore("Plater-Core", "Update", "updatefilters - AddAuraGroup")
-								auraContainer:AddAuraGroup(groupName, filter.filterString, options.auraFrameOptions)
+								addAuraGroup(auraContainer, groupName, filter, options.auraFrameOptions)
 								Plater.EndLogPerformanceCore("Plater-Core", "Update", "updatefilters - AddAuraGroup")
 								auraContainer.groups[groupName] = true
 							end
@@ -3268,8 +3271,9 @@ function Plater.CreateOrUpdateAuraContainers(unitFrame, unit, forceFull, forceFi
 								auraContainer:SetAuraGroupCandidateFilters(groupName, filter.candidateFilters)
 								auraContainer:SetAuraGroupFilterString(groupName, filter.filterString)
 
+								-- A consolidated filter may replace a regular group or vice versa.
+								auraContainer:SetAuraGroupMaxFrameCount(groupName, filter.maxFrameCount or options.auraFrameOptions.maxFrameCount)
 								if shouldUpdate or forceLayout then
-									auraContainer:SetAuraGroupMaxFrameCount(groupName, filter.maxFrameCount or options.auraFrameOptions.maxFrameCount)
 									auraContainer:SetAuraGroupSortMethod(groupName, options.auraFrameOptions.sortMethod, options.auraFrameOptions.sortDirection)
 									auraContainer:SetAuraGroupLayout(groupName, options.auraFrameOptions.layout)
 								end
