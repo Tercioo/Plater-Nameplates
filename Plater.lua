@@ -7832,6 +7832,10 @@ end
 			self.PlateFrame.playerHasAggro = false
 			self.isGoodAggroState = true
 			set_aggro_color(self, unpack(DB_AGGRO_TANK_COLORS.nocombat))
+			if self.InCombat and self.PlateFrame [MEMBER_NOCOMBAT] then
+				self.PlateFrame [MEMBER_NOCOMBAT] = nil
+				Plater.CheckRange (self.PlateFrame, true)
+			end
 		elseif (Plater.PlayerIsTank) then
 			--and isn't tanking the unit
 			if (not isTanking) then
