@@ -2625,6 +2625,9 @@ Plater.AnchorNamesByPhraseId = {
 				IS_IN_INSTANCE = Plater.ZoneInstanceType == "raid" or Plater.ZoneInstanceType == "party"
 				
 				if needsFullRefresh then
+					if IS_WOW_PROJECT_FOREVER then
+						Plater.RefreshTankCache()
+					end
 					Plater.UpdateAllPlates()
 				end
 				Plater.RefreshAutoToggle()
@@ -2669,7 +2672,11 @@ Plater.AnchorNamesByPhraseId = {
 			
 			local name, instanceType, difficultyID, difficultyName, maxPlayers, dynamicDifficulty, isDynamic, instanceMapID, instanceGroupSize = GetInstanceInfo()
 			Plater.ZoneInstanceType = instanceType
-			
+			-- Entering with the same group and form need not fire a roster or stance event.
+			if IS_WOW_PROJECT_FOREVER then
+				Plater.RefreshTankCache()
+			end
+
 			--> ensure resource on target consistency after login:
 			local resourcesOnTarget = GetCVar ("nameplateResourceOnTarget") == CVAR_ENABLED
 			if resourcesOnTarget then
