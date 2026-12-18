@@ -1158,18 +1158,34 @@ Plater.AnchorNamesByPhraseId = {
 	end
 
 	-- ~tank --todo: make these functions be inside the Plater object
+	function platerInternal.GetAssignedRole(unit)
+		local role = UnitGroupRolesAssigned(unit)
+		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(role) then
+			return "NONE"
+		end
+		return role
+	end
+
+	function platerInternal.IsOtherTankUnit(unit)
+		local isPlayer = UnitIsUnit(unit, "player")
+		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(isPlayer) then
+			return false
+		end
+		return not isPlayer
+	end
+
 	--true if the 'player' unit is a tank
 	--parameter "hasTankAura" is used to force aura scan skip for paladins -> UpdatePlayerTankState -> SPELL_AURA_APPLIED/REMOVED (CLASSIC)
 	local function IsPlayerEffectivelyTank(hasTankAura)
 		if IS_WOW_PROJECT_MAINLINE then
-			local assignedRole = UnitGroupRolesAssigned ("player")
+			local assignedRole = platerInternal.GetAssignedRole("player")
 			if (assignedRole == "NONE") then
 				local spec = GetSpecialization()
 				return spec and GetSpecializationRole (spec) == "TANK"
 			end
 			return assignedRole == "TANK"
 		elseif IS_WOW_PROJECT_CLASSIC_WRATH or IS_WOW_PROJECT_CLASSIC_MOP then
-			local assignedRole = UnitGroupRolesAssigned ("player")
+			local assignedRole = platerInternal.GetAssignedRole("player")
 			if assignedRole == "NONE" and UnitLevel ("player") >= 10 then
 				if (IS_WOW_PROJECT_CLASSIC_MOP) then
 					--this is the way to get the role assigned to the player in MOP
@@ -1188,7 +1204,7 @@ Plater.AnchorNamesByPhraseId = {
 			return playerIsTank
 		else
 			if UnitGroupRolesAssigned then
-				local assignedRole = UnitGroupRolesAssigned ("player")
+				local assignedRole = platerInternal.GetAssignedRole("player")
 				local playerIsTank = assignedRole == "TANK"
 				if not playerIsTank and GetPartyAssignment then
 					playerIsTank = GetPartyAssignment("MAINTANK", "player") or false
@@ -1255,16 +1271,16 @@ Plater.AnchorNamesByPhraseId = {
 	--return true if the unit is in tank role
 	local function IsUnitEffectivelyTank (unit)
 		if IS_WOW_PROJECT_MAINLINE or IS_WOW_PROJECT_CLASSIC_MOP then
-			return UnitGroupRolesAssigned (unit) == "TANK"
+			return platerInternal.GetAssignedRole(unit) == "TANK"
 		elseif IS_WOW_PROJECT_CLASSIC_WRATH then
 			if IsInRaid() then
 				return GetPartyAssignment("MAINTANK", unit)
 			else
-				return UnitGroupRolesAssigned (unit) == "TANK"
+				return platerInternal.GetAssignedRole(unit) == "TANK"
 			end
 		else
 			if UnitGroupRolesAssigned then
-				local assignedRole = UnitGroupRolesAssigned (unit)
+				local assignedRole = platerInternal.GetAssignedRole(unit)
 				local unitIsTank = assignedRole == "TANK"
 				if not unitIsTank and GetPartyAssignment then
 					unitIsTank = GetPartyAssignment("MAINTANK", unit) or false
@@ -1327,7 +1343,7 @@ Plater.AnchorNamesByPhraseId = {
 			for i = 1, GetNumGroupMembers() do
 				local unit = "raid" .. i
 				if (IsUnitEffectivelyTank (unit)) then
-					if (not UnitIsUnit (unit, "player")) then
+					if platerInternal.IsOtherTankUnit(unit) then
 						if IS_WOW_PROJECT_MIDNIGHT then
 							TANK_CACHE [unit] = true
 						else
@@ -1346,7 +1362,7 @@ Plater.AnchorNamesByPhraseId = {
 			for i = 1, GetNumGroupMembers() -1 do
 				local unit = "party" .. i
 				if (IsUnitEffectivelyTank (unit)) then
-					if (not UnitIsUnit (unit, "player")) then
+					if platerInternal.IsOtherTankUnit(unit) then
 						if IS_WOW_PROJECT_MIDNIGHT then
 							TANK_CACHE [unit] = true
 						else
@@ -7838,7 +7854,7 @@ end
 						local otherIsTanking, otherThreatStatus, otherThreatpct
 						--loop on all tanks in the group (tank_cache is updated on entering combat or when group roster is updated) 
 						for tank, _ in pairs(TANK_CACHE) do
-							if UnitExists(tank) and UnitIsVisible(tank) and not UnitIsUnit("player", tank) then
+							if UnitExists(tank) and UnitIsVisible(tank) and platerInternal.IsOtherTankUnit(tank) then
 								otherIsTanking, otherThreatStatus, otherThreatpct = UnitDetailedThreatSituation (tank, self.displayedUnit)
 								if IS_WOW_PROJECT_MIDNIGHT then
 									local tmpOtherThreatStatus = UnitThreatSituation (tank, self.displayedUnit)
