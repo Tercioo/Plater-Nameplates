@@ -5525,6 +5525,8 @@ function Plater.OnInit() --private --~oninit ~init
 
 				castBar.spellName = 		spellName
 				castBar.spellID = 			116
+				castBar.interrupted = nil
+				castBar.interruptedBy = nil
 				castBar.spellTexture = 		spellIcon
 				castBar.spellStartTime = 	curTime
 				castBar.spellEndTime = 		curTime + castBar.maxValue
@@ -5851,38 +5853,42 @@ function Plater.OnInit() --private --~oninit ~init
 		---@param spellId number
 		---@return boolean|nil
 		function Plater.IsSpellInterruptable(spellId)
-			return PlaterDB.InterruptableSpells[spellId]
+			if not issecretvalue(spellId) then
+				return PlaterDB.InterruptableSpells[spellId]
+			end
 		end
 
 		function Plater.SetCastBarInterruptedState(unitFrame, sourceGUID, sourceName)
-			if not Plater.db.profile.show_interrupt_author then return end
-			if not unitFrame or not sourceGUID then return end
+			if not unitFrame then return end
 			local castBar = unitFrame.castBar
-			
-			local coloredName
-			if IS_WOW_PROJECT_MIDNIGHT or not sourceName then
-				local _, class, _, race, _, name, realm = GetPlayerInfoByGUID(sourceGUID)
-				local classColor
-				if class then
-					classColor = C_ClassColor.GetClassColor(class)
-				end
-				if not name then
-					name = UnitNameFromGUID(sourceGUID)
-				end
-				if classColor then
-					coloredName = classColor:WrapTextInColorCode(name)
-				else
-					coloredName = name
-				end
-			else
-				coloredName = Plater.SetTextColorByClass (sourceGUID, sourceName)
+			local class
+			if sourceGUID and not sourceName then
+				local _, className, _, _, _, name = GetPlayerInfoByGUID(sourceGUID)
+				class = className
+				sourceName = name or (UnitNameFromGUID and UnitNameFromGUID(sourceGUID))
 			end
-			
-			castBar.Text:SetText (INTERRUPTED .. " [" .. coloredName .. "]")
+
+			--The display option only controls the label. Mods still need the interrupt data.
 			castBar.IsInterrupted = true
 			castBar.InterruptSourceName = sourceName
 			castBar.InterruptSourceGUID = sourceGUID
-			
+
+			if Plater.db.profile.show_interrupt_author and sourceName and (issecretvalue(sourceName) or sourceName ~= "") then
+				local coloredName = sourceName
+				if IS_WOW_PROJECT_MIDNIGHT then
+					local classColor = class and C_ClassColor.GetClassColor(class)
+					if classColor then
+						coloredName = classColor:WrapTextInColorCode(sourceName)
+					end
+				elseif sourceGUID then
+					coloredName = Plater.SetTextColorByClass(sourceGUID, sourceName)
+				end
+				castBar.Text:SetText(INTERRUPTED .. " [" .. coloredName .. "]")
+			end
+
+			--The combat log and the cast bar may both report the same interruption.
+			if not castBar.platerCastActive then return end
+
 			--interrupt animation
 			if (Plater.db.profile.cast_statusbar_interrupt_anim) then
 				local interruptAnim = castBar._interruptAnim
@@ -5928,7 +5934,8 @@ function Plater.OnInit() --private --~oninit ~init
 		function Plater.CastBarOnEvent_Hook (self, event, unit, ...) --private
 	
 			if (event == "PLAYER_ENTERING_WORLD") then
-				if (not self.isNamePlate) then
+				--DF can dispatch the start event itself when attaching to a casting unit.
+				if not self.isNamePlate or self.platerCastActive then
 					return
 				end
 				
@@ -5948,42 +5955,37 @@ function Plater.OnInit() --private --~oninit ~init
 				local unitFrame = self.unitFrame
 				local shouldRunCastStartHook = false
 				
-				if (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") then
-					local unitCast = unit
-					if (unitCast ~= self.unit) then
-						return
-					end
+				if (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_EMPOWER_START") then
+					--DF can reject a filtered or expired cast before this post-hook runs.
+					if unit ~= self.unit or not (self.casting or self.channeling) then return end
 
-					if not issecretvalue(self.SpellName) then
-						-- if we are starting a cast but it is an immediate chained cast, then needs to trigger OnHide and OnShow again afterwards
-						local globalScriptObject = SCRIPT_CASTBAR_TRIGGER_CACHE[self.SpellName]
-						if (globalScriptObject and (self.casting or self.channeling) and not self.IsInterrupted) then
-							self:OnHideWidget()
+					--A chained cast can start before the previous bar has faded out.
+					if self.platerCastActive then
+						local castID, spellID, castBarID = ...
+						if IS_WOW_PROJECT_MIDNIGHT_API then
+							if castBarID and castBarID ~= self.castBarID then return end
+						elseif spellID and castID and self.castID and castID ~= self.castID then
+							return
 						end
+						self:OnHideWidget()
 					end
+					self.platerCastActive = true
 
 					--reset the visibility of the spell name text
 					self.Text:Show()
 					
 					local curTime = GetTime()
-					--local name, text, texture, startTime, endTime, isTradeSkill, castID, notInterruptible, spellId = UnitCastingInfo (unitCast)
 					self.SpellName = 		self.spellName
 					self.SpellNameRenamed = self.spellName
 					self.SpellID = 		self.spellID
 					self.SpellTexture = 	self.spellTexture
 					if IS_WOW_PROJECT_MIDNIGHT then
-						if type(self.spellStartTime) ~= "nil" then
-							self.SpellStartTime = self.spellStartTime
-						else
-							self.spellStartTime = GetTimePreciseSec() * 1000
-							self.SpellStartTime = self.spellStartTime
-						end
-						if type(self.SpellEndTime) ~= "nil" then
-							self.SpellEndTime = self.spellEndTime
-						else
-							self.SpellEndTime = GetTimePreciseSec() * 1000
-							self.SpellEndTime = self.SpellEndTime
-						end
+						self.SpellStartTime = self.spellStartTime or GetTimePreciseSec() * 1000
+						self.SpellEndTime = self.spellEndTime or GetTimePreciseSec() * 1000
+					elseif self.durationObject then
+						--Classic clients with the new timer API still expose seconds to scripts.
+						self.SpellStartTime = self.durationObject:GetStartTime()
+						self.SpellEndTime = self.durationObject:GetEndTime()
 					else
 						self.SpellStartTime = self.spellStartTime or curTime
 						self.SpellEndTime = self.spellEndTime or curTime
@@ -6007,8 +6009,7 @@ function Plater.OnInit() --private --~oninit ~init
 					self.FrameOverlay:SetBackdropBorderColor (0, 0, 0, 0)
 					
 					local profile = Plater.db.profile
-					local isInCombat = profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat
-					
+
 					--reset spark color and size
 					self.Spark:SetVertexColor(unpack(profile.cast_statusbar_spark_color))
 					self.Spark:SetAlpha (profile.cast_statusbar_spark_alpha)
@@ -6056,7 +6057,8 @@ function Plater.OnInit() --private --~oninit ~init
 						end
 					
 					
-						if (self.SpellNameRenamed == self.SpellName or Plater.db.profile.bossmod_castrename_priority) and Plater.db.profile.bossmod_support_enabled and Plater.db.profile.bossmod_castrename_enabled then
+						if profile.bossmod_support_enabled and profile.bossmod_castrename_enabled
+						and (profile.bossmod_castrename_priority or (not issecretvalue(self.SpellName) and self.SpellNameRenamed == self.SpellName)) then
 							local bmSpellName = ((BigWigsAPI and BigWigsAPI.GetSpellRename and BigWigsAPI.GetSpellRename(self.spellID)) or (DBM and DBM.GetAltSpellName and DBM:GetAltSpellName(self.spellID))) or nil
 							if bmSpellName then
 								self.SpellNameRenamed = bmSpellName
@@ -6085,22 +6087,20 @@ function Plater.OnInit() --private --~oninit ~init
 					platerInternal.Interrupts.UpdateCastBar(self)
 
 				elseif (event == "UNIT_SPELLCAST_INTERRUPTED") then
-					local unitCast = unit
-					if (unitCast ~= self.unit) then
-						return
-					end
-					
-					Plater.SetCastBarInterruptedState(unitFrame, self.interruptedBy)
-
-				elseif (event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP") then
-					local unitCast = unit
-					if (unitCast ~= self.unit) then
-						return
+					if unit ~= self.unit or not self.interrupted then return end
+					--On older clients the author's name arrives separately in SPELL_INTERRUPT.
+					self.IsInterrupted = true
+					if IS_WOW_PROJECT_MIDNIGHT or self.InterruptSourceGUID then
+						Plater.SetCastBarInterruptedState(unitFrame, self.interruptedBy or self.InterruptSourceGUID, self.InterruptSourceName)
 					end
 
-					if self.interruptedBy ~= nil then
-						Plater.SetCastBarInterruptedState(unitFrame, self.interruptedBy)
-						self.IsInterrupted = true
+				elseif (event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_EMPOWER_STOP") then
+					--DF ignores a late stop belonging to a different cast.
+					if unit ~= self.unit or ((self.casting or self.channeling) and not Plater.IsShowingCastBarTest) then return end
+					if self.interrupted or self.IsInterrupted then
+						if self.platerCastActive then
+							Plater.SetCastBarInterruptedState(unitFrame, self.interruptedBy or self.InterruptSourceGUID, self.InterruptSourceName)
+						end
 					else
 						self:OnHideWidget()
 						if (Plater.db.profile.cast_statusbar_quickhide) then
@@ -6231,9 +6231,9 @@ function Plater.OnInit() --private --~oninit ~init
 						--get the script object of the aura which will be showing in this icon frame
 						local globalScriptObject = SCRIPT_CASTBAR_TRIGGER_CACHE[self.SpellName]
 
-						--check if this aura has a custom script
-						--if not IS_WOW_PROJECT_MIDNIGHT and (globalScriptObject and self.SpellEndTime and GetTime() < self.SpellEndTime and (self.casting or self.channeling) and not self.IsInterrupted) then
-						if (globalScriptObject and self.SpellEndTime and GetTime() < self.SpellEndTime and (self.casting or self.channeling) and not self.IsInterrupted) then
+						--DF tracks the active cast on timer-based bars. Their timestamps can be secret.
+						if globalScriptObject and self.platerCastActive and (self.casting or self.channeling) and not self.IsInterrupted
+							and (IS_WOW_PROJECT_MIDNIGHT_API or (self.SpellEndTime and GetTime() < self.SpellEndTime)) then
 							--stored information about scripts
 							local scriptContainer = self:ScriptGetContainer()
 							--get the info about this particularly script
@@ -6254,20 +6254,23 @@ function Plater.OnInit() --private --~oninit ~init
 							scriptEnv._CanStealOrPurge = self.CanStealOrPurge
 							scriptEnv._AuraType = self.AuraType
 							
-							if (self.casting) then
+							if IS_WOW_PROJECT_MIDNIGHT_API then
+								scriptEnv._CastPercent = self.durationObject and self.durationObject:EvaluateElapsedPercent(CurveConstants.ScaleTo100)
+							elseif not self.maxValue or self.maxValue <= 0 then
+								scriptEnv._CastPercent = nil
+							elseif self.casting or self.empowered then
 								scriptEnv._CastPercent = self.value / self.maxValue * 100
-								
-							elseif (self.channeling) then
-								scriptEnv._CastPercent = math.abs (self.value - self.maxValue) / self.maxValue * 100
+							else
+								scriptEnv._CastPercent = math.abs(self.value - self.maxValue) / self.maxValue * 100
 							end
-						
+
 							--run onupdate script
 							self:ScriptRunOnUpdate (scriptInfo)
 						end
 					end
 					
 					--hooks
-					if (HOOK_CAST_UPDATE.ScriptAmount > 0) then
+					if (self.platerCastActive and HOOK_CAST_UPDATE.ScriptAmount > 0) then
 						for i = 1, HOOK_CAST_UPDATE.ScriptAmount do
 							local globalScriptObject = HOOK_CAST_UPDATE [i]
 							local unitFrame = self.unitFrame
@@ -11048,36 +11051,34 @@ end
 			end
 		end,
 		
-		SPELL_INTERRUPT = function (time, token, hidding, sourceGUID, sourceName, sourceFlag, sourceFlag2, targetGUID, targetName, targetFlag, targetFlag2, spellID, spellName, spellType, amount, overKill, school, resisted, blocked, absorbed, isCritical)
-			if (IS_IN_INSTANCE) then
-				PlaterDB.InterruptableSpells[spellID] = true
+		SPELL_INTERRUPT = function (time, token, hidding, sourceGUID, sourceName, sourceFlag, sourceFlag2, targetGUID, targetName, targetFlag, targetFlag2, spellID, spellName, spellType, interruptedSpellID)
+			--spellID is the interrupt ability. The first extra field is the interrupted spell.
+			if IS_IN_INSTANCE and interruptedSpellID then
+				PlaterDB.InterruptableSpells[interruptedSpellID] = true
 			end
 
-			if (not Plater.db.profile.show_interrupt_author) then
-				return
-			end
+			if not targetGUID then return end
+			for _, plateFrame in ipairs(Plater.GetAllShownPlates()) do
+				if plateFrame[MEMBER_GUID] == targetGUID then
+					local unitFrame = plateFrame.unitFrame
+					local castBar = unitFrame and unitFrame.castBar
+					if not castBar or not unitFrame.PlaterOnScreen or not castBar:IsShown() then return end
+					if interruptedSpellID and castBar.SpellID and castBar.SpellID ~= interruptedSpellID then return end
 
-			--~interrupt
-			local name = sourceName
-			for _, plateFrame in ipairs (Plater.GetAllShownPlates()) do
-				local unitFrame = plateFrame.unitFrame
-				local castBar = unitFrame.castBar
-				if (unitFrame.PlaterOnScreen and castBar:IsShown()) then
-					if (plateFrame [MEMBER_GUID] == targetGUID) then
-						--get owner name if a pet interrupted
-						local petOwnerTable = PET_CACHE[sourceGUID]
-						if (petOwnerTable) then
-							name = petOwnerTable.ownerName or name
-							sourceGUID = petOwnerTable.ownerGUID or sourceGUID
-						end
-						if DB_USE_CUSTOM_NAMES then
-							name = LibCustomNames.Get (name)
-						end
-						if DB_USE_NAME_TRANSLIT then
-							name = LibTranslit:Transliterate(name, TRANSLIT_MARK)
-						end
-						Plater.SetCastBarInterruptedState(unitFrame, sourceGUID, name)
+					--Report the owner for pet interrupts, using the configured name format.
+					local petOwner = PET_CACHE[sourceGUID]
+					if petOwner then
+						sourceName = petOwner.ownerName or sourceName
+						sourceGUID = petOwner.ownerGUID or sourceGUID
 					end
+					if sourceName and DB_USE_CUSTOM_NAMES then
+						sourceName = LibCustomNames.Get(sourceName)
+					end
+					if sourceName and DB_USE_NAME_TRANSLIT then
+						sourceName = LibTranslit:Transliterate(sourceName, TRANSLIT_MARK)
+					end
+					Plater.SetCastBarInterruptedState(unitFrame, sourceGUID, sourceName)
+					return
 				end
 			end
 		end,
@@ -12700,7 +12701,9 @@ end
 			end
 
 			--> hooks, check which kind of widget this is and then run the appropriate hook
-			if (self.IsCastBar) then
+			--The stop event, fade-out and plate removal can all run this path.
+			if self.IsCastBar and self.platerCastActive then
+				self.platerCastActive = nil
 				if (HOOK_CAST_STOP.ScriptAmount > 0) then
 					for i = 1, HOOK_CAST_STOP.ScriptAmount do
 						local globalScriptObject = HOOK_CAST_STOP [i]
