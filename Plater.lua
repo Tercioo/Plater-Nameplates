@@ -821,6 +821,28 @@ Plater.AnchorNamesByPhraseId = {
 		return lowerEnabled and lowExecute or nil, upperEnabled and highExecute or nil
 	end	
 
+	--Share the configured checker between fading and the scripting API.
+	function platerInternal.CheckUnitRange(unit, reaction)
+		local checker, limit
+		if reaction < 5 then
+			checker, limit = Plater.RangeCheckFunctionEnemy, Plater.RangeCheckRangeEnemy
+		else
+			checker, limit = Plater.RangeCheckFunctionFriendly, Plater.RangeCheckRangeFriendly
+		end
+		if checker then
+			local result = checker(unit)
+			if issecretvalue(result) then return result end
+			return not not result
+		end
+
+		--LibRangeCheck returns both ends of the interval. A lower bound alone
+		--means the unit failed the longest available check. Keep unknowns visible.
+		local lower, upper = LibRangeCheck:GetRange(unit, nil, true)
+		limit = limit or 40
+		if upper then return upper <= limit end
+		return not lower or lower < limit
+	end
+
 	---range check ~range
 	---@param plateFrame plateframe
 	---@param onAdded boolean
@@ -831,16 +853,17 @@ Plater.AnchorNamesByPhraseId = {
 		local unitFrame = plateFrame.unitFrame
 		local castBarFade = unitFrame.castBar.fadeOutAnimation:IsPlaying() --and profile.cast_statusbar_use_fade_effects
 		local nameplateAlpha = 1
-		local occlusionAlpha = tonumber(GetCVar ("nameplateOccludedAlphaMult")) or 1
 		if DB_USE_UIPARENT and profile.honor_blizzard_plate_alpha then
 		--if DB_USE_UIPARENT end
 			nameplateAlpha = onAdded and 1 or plateFrame:GetAlpha()
+			if issecretvalue(nameplateAlpha) then nameplateAlpha = 1 end
 		end
 		unitFrame.IsInRange = nil
 		
 		--if is using the no combat alpha and the unit isn't in combat, ignore the range check, no combat alpha is disabled by default
 		if (unitFrame.IsSelf) then
 			unitFrame.IsInRange = true --player plate is always in range
+			plateFrame[MEMBER_RANGE], unitFrame[MEMBER_RANGE] = true, true
 			
 			unitFrame:SetAlpha (nameplateAlpha)
 
@@ -856,9 +879,10 @@ Plater.AnchorNamesByPhraseId = {
 			return
 			
 		elseif (plateFrame [MEMBER_NOCOMBAT] or unitFrame.isWidgetOnlyMode) then
+			plateFrame[MEMBER_RANGE], unitFrame[MEMBER_RANGE] = nil, nil
 			if unitFrame.isWidgetOnlyMode then
 				unitFrame:SetAlpha (1)
-			elseif nameplateAlpha < profile.not_affecting_combat_alpha and nameplateAlpha >= occlusionAlpha then
+			elseif nameplateAlpha < profile.not_affecting_combat_alpha and nameplateAlpha >= (tonumber(GetCVar("nameplateOccludedAlphaMult")) or 1) then
 				unitFrame:SetAlpha (nameplateAlpha)
 			else
 				unitFrame:SetAlpha (profile.not_affecting_combat_alpha)
@@ -901,8 +925,6 @@ Plater.AnchorNamesByPhraseId = {
 		local castBar_rangeCheckAlpha
 		local buffFrames_rangeCheckAlpha
 		local powerBar_rangeCheckAlpha
-		local rangeChecker
-		local rangeCheckRange
 		
 		if plateFrame [MEMBER_REACTION] < 5 then
 			-- enemy
@@ -912,8 +934,6 @@ Plater.AnchorNamesByPhraseId = {
 			castBar_rangeCheckAlpha = profile.range_check_cast_bar_alpha
 			buffFrames_rangeCheckAlpha = profile.range_check_buffs_alpha
 			powerBar_rangeCheckAlpha = profile.range_check_power_bar_alpha
-			rangeChecker = Plater.RangeCheckFunctionEnemy or LibRangeCheck:GetHarmMaxChecker(Plater.RangeCheckRangeEnemy or 40, true)
-			rangeCheckRange = Plater.RangeCheckRangeEnemy
 			
 		else
 			-- friendly
@@ -923,19 +943,8 @@ Plater.AnchorNamesByPhraseId = {
 			castBar_rangeCheckAlpha = profile.range_check_cast_bar_alpha_friendlies
 			buffFrames_rangeCheckAlpha = profile.range_check_buffs_alpha_friendlies
 			powerBar_rangeCheckAlpha = profile.range_check_power_bar_alpha_friendlies
-			rangeChecker = Plater.RangeCheckFunctionFriendly or LibRangeCheck:GetFriendMaxChecker(Plater.RangeCheckRangeFriendly or 40, true)
-			rangeCheckRange = Plater.RangeCheckRangeFriendly
 		end
 		
-		if not rangeChecker then
-			rangeChecker = function (unit)
-				local minRange, maxRange = (LibRangeCheck:GetRange(unit, nil, true) or 0)
-				maxRange = maxRange or minRange or 0
-				return maxRange <= (rangeCheckRange or 40)
-			end
-			Plater.GetSpellForRangeCheck()
-		end
-
 		--this unit is target
 		local unitIsTarget = unitFrame.isSoftInteract -- default to softinteract
 		local notTheTarget = false
@@ -949,7 +958,8 @@ Plater.AnchorNamesByPhraseId = {
 		local buffFrame2 = unitFrame.BuffFrame2		
 
 		--if "units which is not target" is enabled and the player is targetting something else than the player it self
-		if ((DB_USE_NON_TARGETS_ALPHA and Plater.PlayerHasTargetNonSelf) or (DB_USE_FOCUS_TARGET_ALPHA and Plater.PlayerHasFocusTargetNonSelf)) then
+		local hasSelection = DB_USE_NON_TARGETS_ALPHA and (Plater.PlayerHasTargetNonSelf or (DB_USE_FOCUS_TARGET_ALPHA and Plater.PlayerHasFocusTargetNonSelf))
+		if hasSelection then
 			if (plateFrame [MEMBER_TARGET]) then
 				unitIsTarget = true
 			elseif (DB_USE_FOCUS_TARGET_ALPHA and unitFrame.IsFocus) then
@@ -963,14 +973,12 @@ Plater.AnchorNamesByPhraseId = {
 		end
  
 		--is using the range check by ability
-		if (DB_USE_RANGE_CHECK and rangeChecker) then
-			--check when the unit just has been added to the screen
-			local isInRange = rangeChecker (plateFrame [MEMBER_UNITID] or unitFrame [MEMBER_UNITID])
-			--print(isInRange, issecretvalue(isInRange))
+		if DB_USE_RANGE_CHECK then
+			local isInRange = platerInternal.CheckUnitRange(plateFrame[MEMBER_UNITID] or unitFrame[MEMBER_UNITID], plateFrame[MEMBER_REACTION])
+			unitFrame.IsInRange = isInRange
+			plateFrame[MEMBER_RANGE], unitFrame[MEMBER_RANGE] = isInRange, isInRange
 
-			if (issecretvalue(isInRange)) then
-				unitFrame.IsInRange = isInRange -- this might complicate things...
-				
+			if issecretvalue(isInRange) then
 				unitFrame:SetAlphaFromBoolean (isInRange, nameplateAlpha * inRangeAlpha * (notTheTarget and overallRangeCheckAlpha or 1), (unitIsTarget and inRangeAlpha or overallRangeCheckAlpha) * nameplateAlpha * (notTheTarget and alphaMultiplier or 1))
 				healthBar:SetAlphaFromBoolean (isInRange, inRangeAlpha * (notTheTarget and healthBar_rangeCheckAlpha or 1), (unitIsTarget and inRangeAlpha or healthBar_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
 				if not castBarFade then
@@ -979,13 +987,8 @@ Plater.AnchorNamesByPhraseId = {
 				--powerBar:SetAlphaFromBoolean (isInRange, inRangeAlpha * (notTheTarget and powerBar_rangeCheckAlpha or 1), (unitIsTarget and inRangeAlpha or powerBar_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
 				buffFrame1:SetAlphaFromBoolean (isInRange, inRangeAlpha * (notTheTarget and buffFrames_rangeCheckAlpha or 1), (unitIsTarget and inRangeAlpha or buffFrames_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
 				buffFrame2:SetAlphaFromBoolean (isInRange, inRangeAlpha * (notTheTarget and buffFrames_rangeCheckAlpha or 1), (unitIsTarget and inRangeAlpha or buffFrames_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
-
-				plateFrame [MEMBER_RANGE] = isInRange
-				plateFrame.unitFrame [MEMBER_RANGE] = isInRange
-				
 			elseif (isInRange) then
 				--unit is in rage
-				unitFrame.IsInRange = true
 				
 				unitFrame:SetAlpha (nameplateAlpha * inRangeAlpha * (notTheTarget and overallRangeCheckAlpha or 1))
 				healthBar:SetAlpha (inRangeAlpha * (notTheTarget and healthBar_rangeCheckAlpha or 1))
@@ -997,12 +1000,8 @@ Plater.AnchorNamesByPhraseId = {
 				end
 				buffFrame1:SetAlpha (inRangeAlpha * (notTheTarget and buffFrames_rangeCheckAlpha or 1))
 				buffFrame2:SetAlpha (inRangeAlpha * (notTheTarget and buffFrames_rangeCheckAlpha or 1))
-
-				plateFrame [MEMBER_RANGE] = true
-				plateFrame.unitFrame [MEMBER_RANGE] = true
 			else
 				--unit is out of range
-				unitFrame.IsInRange = false
 				
 				unitFrame:SetAlpha ((unitIsTarget and inRangeAlpha or overallRangeCheckAlpha) * nameplateAlpha * (notTheTarget and alphaMultiplier or 1))
 				healthBar:SetAlpha ((unitIsTarget and inRangeAlpha or healthBar_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
@@ -1014,17 +1013,13 @@ Plater.AnchorNamesByPhraseId = {
 				end
 				buffFrame1:SetAlpha ((unitIsTarget and inRangeAlpha or buffFrames_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
 				buffFrame2:SetAlpha ((unitIsTarget and inRangeAlpha or buffFrames_rangeCheckAlpha) * (notTheTarget and alphaMultiplier or 1))
-
-				plateFrame [MEMBER_RANGE] = false
-				plateFrame.unitFrame [MEMBER_RANGE] = false
 			end
 
-		--range check isnt enabled, check is no target alpha is
-		elseif (DB_USE_NON_TARGETS_ALPHA) then
+		--Target-only mode needs no distance checks.
+		else
+			plateFrame[MEMBER_RANGE], unitFrame[MEMBER_RANGE] = nil, nil
 			
-			--player has a target other than him self?
-			if (Plater.PlayerHasTargetNonSelf) then
-				--is this unit is the current player target?
+			if hasSelection then
 				if (unitIsTarget) then
 					unitFrame:SetAlpha (nameplateAlpha * inRangeAlpha)
 					healthBar:SetAlpha (inRangeAlpha)
@@ -1063,98 +1058,44 @@ Plater.AnchorNamesByPhraseId = {
 				buffFrame1:SetAlpha (DB_AURA_ALPHA)
 				buffFrame2:SetAlpha (DB_AURA_ALPHA)
 			end
-		else
-			-- no alpha settings, so just go to default
-			unitFrame:SetAlpha (nameplateAlpha * inRangeAlpha)
-			healthBar:SetAlpha (1)
-			if not castBarFade then
-				castBar:SetAlpha (1)
-			end
-			if not IS_WOW_PROJECT_MIDNIGHT then
-				powerBar:SetAlpha (1)
-			end
-			buffFrame1:SetAlpha (DB_AURA_ALPHA)
-			buffFrame2:SetAlpha (DB_AURA_ALPHA)
 		end
 		
 		Plater.EndLogPerformanceCore("Plater-Core", "Update", "CheckRange")
 	end	
 	
-	local re_GetSpellForRangeCheck = function()
-		Plater.GetSpellForRangeCheck()
+	local rangeRetryPending = false
+	local function RetryRangeCheck()
+		if rangeRetryPending then
+			Plater.GetSpellForRangeCheck()
+			rangeRetryPending = false
+		end
 	end
 
-	--> execute after player logon or when the player changes its spec
-	local tryingToUpdateRangeChecker = false
 	function Plater.GetSpellForRangeCheck()
-		if tryingToUpdateRangeChecker then return end
-		Plater.RangeCheckRangeEnemy = nil
-		Plater.RangeCheckRangeFriendly = nil
-		Plater.RangeCheckFunctionEnemy = nil
-		Plater.RangeCheckFunctionFriendly = nil
-
-		local specIndex = (IS_WOW_PROJECT_MAINLINE) and GetSpecialization() or 0
-		if (specIndex) then
-			local specID = (IS_WOW_PROJECT_MAINLINE) and GetSpecializationInfo (specIndex) or select (3, UnitClass ("player"))
-			if (specID and specID ~= 0) then
-			
-			--[[ -- don't do that here, really. it will reset ranges with talent changes, etc. maybe only for current spec?
-				--range check spells fallback update
-				local harmCheckers = {}
-				local maxHarm = 0
-				for range, func in LibRangeCheck:GetHarmCheckers(true) do
-					harmCheckers[range] = func
-					if maxHarm < range then maxHarm = range end
-				end
-				local friendCheckers = {}
-				local maxFriend = 0
-				for range, func in LibRangeCheck:GetFriendCheckers(true) do
-					friendCheckers[range] = func
-					if maxFriend < range then maxFriend = range end
-				end
-				if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
-					for specID, _ in pairs (Plater.SpecList [select (2, UnitClass ("player"))]) do
-						if harmCheckers then
-							if (PlaterDBChr.spellRangeCheckRangeEnemy [specID] == nil or not harmCheckers[PlaterDBChr.spellRangeCheckRangeEnemy [specID] ]) then
-								PlaterDBChr.spellRangeCheckRangeEnemy [specID] = maxHarm --Plater.DefaultSpellRangeList [specID]
-							end
-						end
-						if friendCheckers then
-							if (PlaterDBChr.spellRangeCheckRangeFriendly [specID] == nil or not friendCheckers[PlaterDBChr.spellRangeCheckRangeFriendly [specID] ]) then
-								PlaterDBChr.spellRangeCheckRangeFriendly [specID] = maxFriend --Plater.DefaultSpellRangeListF [specID]
-							end
-						end
-					end
-				else
-					local playerClass = select (3, UnitClass ("player"))
-					if harmCheckers then
-						if (PlaterDBChr.spellRangeCheckRangeEnemy [playerClass] == nil or not harmCheckers[PlaterDBChr.spellRangeCheckRangeEnemy [playerClass] ]) then
-							PlaterDBChr.spellRangeCheckRangeEnemy [playerClass] = maxHarm --Plater.DefaultSpellRangeList [playerClass]
-						end
-					end
-					if friendCheckers then
-						if (PlaterDBChr.spellRangeCheckRangeFriendly [playerClass] == nil or not friendCheckers[PlaterDBChr.spellRangeCheckRangeFriendly [playerClass] ]) then
-							PlaterDBChr.spellRangeCheckRangeFriendly [playerClass] = maxFriend --Plater.DefaultSpellRangeListF [playerClass]
-						end
-					end
-				end
-				]]--
-			
-				--the local character saved variable hold the spell name used for the range check
-				Plater.RangeCheckRangeFriendly = PlaterDBChr.spellRangeCheckRangeFriendly [specID] or Plater.DefaultSpellRangeListF [specID] or 40
-				Plater.RangeCheckRangeEnemy = PlaterDBChr.spellRangeCheckRangeEnemy [specID] or Plater.DefaultSpellRangeList [specID] or 40
-				Plater.RangeCheckFunctionFriendly = LibRangeCheck:GetFriendMaxChecker(Plater.RangeCheckRangeFriendly, true)
-				Plater.RangeCheckFunctionEnemy = LibRangeCheck:GetHarmMaxChecker(Plater.RangeCheckRangeEnemy, true)
-				
-				tryingToUpdateRangeChecker = false
-			else
-				tryingToUpdateRangeChecker = true
-				C_Timer.After (1, re_GetSpellForRangeCheck)
+		local specID
+		if IS_WOW_PROJECT_MAINLINE then
+			local index = GetSpecialization()
+			if index and index > 0 then
+				specID = GetSpecializationInfo(index)
 			end
 		else
-			tryingToUpdateRangeChecker = true
-			C_Timer.After (1, re_GetSpellForRangeCheck)
+			specID = select(3, UnitClass("player"))
 		end
+
+		--Keep the last valid distances while loading. Coalesce one deferred
+		--retry without blocking explicit changes or polling unassigned players.
+		if not specID or specID == 0 then
+			if not rangeRetryPending then
+				rangeRetryPending = true
+				C_Timer.After(1, RetryRangeCheck)
+			end
+			return
+		end
+		rangeRetryPending = false
+		Plater.RangeCheckRangeFriendly = PlaterDBChr.spellRangeCheckRangeFriendly[specID] or Plater.DefaultSpellRangeListF[specID] or 40
+		Plater.RangeCheckRangeEnemy = PlaterDBChr.spellRangeCheckRangeEnemy[specID] or Plater.DefaultSpellRangeList[specID] or 40
+		Plater.RangeCheckFunctionFriendly = LibRangeCheck:GetFriendMaxChecker(Plater.RangeCheckRangeFriendly, true)
+		Plater.RangeCheckFunctionEnemy = LibRangeCheck:GetHarmMaxChecker(Plater.RangeCheckRangeEnemy, true)
 	end
 
 	-- ~tank --todo: make these functions be inside the Plater object
@@ -4896,10 +4837,8 @@ function Plater.OnInit() --private --~oninit ~init
 				PlaterDBChr.spellRangeCheckRangeFriendly [playerClass] = Plater.DefaultSpellRangeListF [playerClass]
 			end
 		end
-		Plater.RangeCheckRangeEnemy = nil
-		Plater.RangeCheckRangeFriendly = nil
-		Plater.RangeCheckFunctionEnemy = nil
-		Plater.RangeCheckFunctionFriendly = nil
+		--The library may have built its checkers before we registered the callback.
+		Plater.GetSpellForRangeCheck()
 		
 		LibRangeCheck.RegisterCallback(Plater, LibRangeCheck.CHECKERS_CHANGED, function() Plater.GetSpellForRangeCheck() end)
 	
@@ -5687,7 +5626,8 @@ function Plater.OnInit() --private --~oninit ~init
 					self.extraBackground:Show()
 				else
 					--in case the unit is out of range, add some background color for the cast
-					if (self:GetAlpha() < 0.4) then
+					local alpha = self:GetAlpha()
+					if not issecretvalue(alpha) and alpha < 0.4 then
 						self.extraBackground:Show()
 					else
 						self.extraBackground:Hide()
@@ -10457,7 +10397,12 @@ end
 		if (widget.FadeAnimation:IsPlaying()) then
 			widget.FadeAnimation:Stop()
 		end
-		widget.FadeAnimation.Animation:SetFromAlpha (widget:GetAlpha())
+		local fromAlpha = widget:GetAlpha()
+		if issecretvalue(fromAlpha) or issecretvalue(value) then
+			widget:SetAlpha(value)
+			return
+		end
+		widget.FadeAnimation.Animation:SetFromAlpha(fromAlpha)
 		widget.FadeAnimation.Animation:SetToAlpha (value)
 		widget.FadeAnimation:Play()
 	end	
@@ -12380,19 +12325,9 @@ end
 			return C_Spell.IsSpellInRange (spellName, unitFrame [MEMBER_UNITID])
 
 		else
-			local rangeChecker
-			if unitFrame [MEMBER_REACTION] < 5 then 
-				rangeChecker = Plater.RangeCheckFunctionEnemy
-			else
-				rangeChecker = Plater.RangeCheckFunctionFriendly
-			end
-			if (rangeChecker and rangeChecker (unitFrame [MEMBER_UNITID])) then
-				unitFrame [MEMBER_RANGE] = true
-				return true
-			else
-				unitFrame [MEMBER_RANGE] = false
-				return false
-			end
+			local inRange = platerInternal.CheckUnitRange(unitFrame[MEMBER_UNITID], unitFrame[MEMBER_REACTION])
+			unitFrame[MEMBER_RANGE] = inRange
+			return inRange
 		end
 	end
 
