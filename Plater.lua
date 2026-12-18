@@ -4292,16 +4292,7 @@ Plater.AnchorNamesByPhraseId = {
 							end
 							
 							--get threat situation to expose it to scripts already in the nameplate added hook
-							local isTanking, threatStatus, threatpct, threatrawpct, threatValue = UnitDetailedThreatSituation ("player", unitID)
-							if IS_WOW_PROJECT_MIDNIGHT then
-								threatStatus = UnitThreatSituation ("player", unitID)
-								isTanking = (threatStatus or 0) >= 2
-							end
-							unitFrame.namePlateThreatIsTanking = isTanking
-							unitFrame.namePlateThreatStatus = threatStatus
-							unitFrame.namePlateThreatPercent = threatpct or 0
-							unitFrame.namePlateThreatRawPercent = threatrawpct or 0
-							unitFrame.namePlateThreatValue = threatValue or 0
+							platerInternal.UpdatePlayerThreat(unitFrame, unitID)
 
 							--Plater.UpdateNameOnRenamedUnit(plateFrame)
 						end
@@ -7792,6 +7783,29 @@ end
 		end
 	end
 
+	-- Keep the initial nameplate hook and subsequent threat updates in sync.
+	function platerInternal.UpdatePlayerThreat(unitFrame, unitID)
+		local isTanking, status, percent, rawPercent, value = UnitDetailedThreatSituation("player", unitID)
+		if IS_WOW_PROJECT_MIDNIGHT then
+			status = UnitThreatSituation("player", unitID)
+			if issecretvalue(status) then
+				isTanking, status = nil, nil
+			else
+				isTanking = (status or 0) >= 2
+			end
+		end
+		unitFrame.namePlateThreatIsTanking = isTanking
+		unitFrame.namePlateThreatStatus = status
+		-- The detailed query returns either all three numbers or no values.
+		if (not IS_WOW_PROJECT_MIDNIGHT or not issecretvalue(percent)) and percent == nil then
+			percent, rawPercent, value = 0, 0, 0
+		end
+		unitFrame.namePlateThreatPercent = percent
+		unitFrame.namePlateThreatRawPercent = rawPercent
+		unitFrame.namePlateThreatValue = value
+		return isTanking, status
+	end
+
 	--aggro threat ~aggro ~threat
 	function Plater.UpdateNameplateThread (self) --self = unitFrame
 
@@ -7804,18 +7818,7 @@ end
 		
 		local profile = Plater.db.profile
 		
-		local isTanking, threatStatus, threatpct, threatrawpct, threatValue = UnitDetailedThreatSituation ("player", self.displayedUnit)
-		if IS_WOW_PROJECT_MIDNIGHT then
-			threatStatus = UnitThreatSituation ("player", self.displayedUnit)
-			isTanking = (threatStatus or 0) >= 2
-		end
-		
-		--expose all threat situation to scripts
-		self.namePlateThreatIsTanking = isTanking
-		self.namePlateThreatStatus = threatStatus
-		self.namePlateThreatPercent = threatpct or 0
-		self.namePlateThreatRawPercent = threatrawpct or 0
-		self.namePlateThreatValue = threatValue or 0
+		local isTanking, threatStatus = platerInternal.UpdatePlayerThreat(self, self.displayedUnit)
 		-- (3 = securely tanking, 2 = insecurely tanking, 1 = not tanking but higher threat than tank, 0 = not tanking and lower threat than tank)
 		self.namePlateThreatOffTankIsTanking = false
 		self.namePlateThreatOffTankName = nil
@@ -7824,8 +7827,16 @@ end
 		self.aggroGlowUpper:Hide()
 		self.aggroGlowLower:Hide()
 		
-		--player is a tank
-		if (Plater.PlayerIsTank) then
+		-- A restricted state is distinct from being off the threat table.
+		if IS_WOW_PROJECT_MIDNIGHT and isTanking == nil then
+			self.PlateFrame.playerHasAggro = false
+			self.isGoodAggroState = true
+			set_aggro_color(self, unpack(DB_AGGRO_TANK_COLORS.nocombat))
+			if self.InCombat and self.PlateFrame [MEMBER_NOCOMBAT] then
+				self.PlateFrame [MEMBER_NOCOMBAT] = nil
+				Plater.CheckRange (self.PlateFrame, true)
+			end
+		elseif (Plater.PlayerIsTank) then
 			--and isn't tanking the unit
 			if (not isTanking) then
 				--is the unit in combat?
@@ -8034,21 +8045,22 @@ end
 							--check if can check for no tank aggro
 							if (DB_AGGRO_CAN_CHECK_NOTANKAGGRO) then
 								if IS_WOW_PROJECT_MIDNIGHT then
-									local hasTankAggro = false
-									local inRaid = IsInRaid()
-									for unit in pairs(TANK_CACHE or {}) do
-										if UnitIsVisible(unit) and not UnitIsUnit (unit, "player") then
-											local unitThreatLevel = UnitThreatSituation(unit, unitId)
-            								if unitThreatLevel and unitThreatLevel >= 2 then
-												hasTankAggro = true
+									local showNoTank = true
+									for unit, isTank in pairs(TANK_CACHE) do
+										if isTank and unit ~= "player" and UnitIsVisible(unit) then
+											-- Without a mob token this returns the tank's highest threat on any enemy.
+											local unitThreatLevel = UnitThreatSituation(unit, self.displayedUnit)
+											if issecretvalue(unitThreatLevel) or (unitThreatLevel and unitThreatLevel >= 2) then
+												showNoTank = false
 												break
 											end
 										end
 									end
-									if hasTankAggro then
-										set_aggro_color (self, unpack (colorToUse))
-									else
+									if showNoTank then
+										self.isGoodAggroState = false
 										set_aggro_color (self, unpack (DB_AGGRO_DPS_COLORS.notontank))
+									else
+										set_aggro_color (self, unpack (colorToUse))
 									end			
 								else
 									local unitTarget = UnitName (self.targetUnitID)
