@@ -521,6 +521,6 @@ function platerInternal.CreateAutomationOptions()
 
     platerInternal.LoadOnDemand_IsLoaded.AutomationOptions = true
     ---@diagnostic disable-next-line: undefined-global
-    table.insert(PlaterOptionsPanelFrame.AllSettingsTable, automation_options)
+    PlaterOptionsPanelFrame.AllSettingsTable[automationFrame] = auto_options
 	platerInternal.CreateAutomationOptions = function() end
 end

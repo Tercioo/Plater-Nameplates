@@ -644,7 +644,7 @@ function Plater.OpenOptionsPanel(pageNumber, bIgnoreLazyLoad)
 	local bossModFrame			= mainFrame.AllFrames [28]
 	local profileTemplatesFrame	= mainFrame.AllFrames [29]; platerInternal.TemplateFrameIndex = 29; --profile templates
 
-	local scriptButton		= mainFrame.AllButtons [6] --also need update on ~changeindex1 and ~changeindex2
+	local scriptButton		= mainFrame.AllButtons [6] --also need update on ~changeindex1
 	local modButton		 	= mainFrame.AllButtons [7]
 	local profileButton		= mainFrame.AllButtons [22]
 	local ghostAurasButton	= mainFrame.AllButtons [12]
@@ -12842,25 +12842,19 @@ end
 	end)
 
 
+	--On-demand tabs register their own settings here when they load.
 	PlaterOptionsPanelFrame.AllSettingsTable = {
-		--interface_options, -- general
-		options_table1, -- general
-		thread_options, -- threat & aggro
-		targetOptions, -- target
-		--castBar_options, -- cast bar (loaded on demand)
-		experimental_options, --  level & strata
-		options_personal, -- personal bar
-		debuff_options, -- buff settings
-		especial_aura_settings, -- buff special
-		--ghost auras settings
-		options_table2, -- enemy npc
-		options_table4, -- enemy player
-		options_table3, -- friendly player
-		friendly_npc_options_table, -- friendly npc
-		--spell feedback (animations)
-		auto_options, -- auto
-		--advanced_options, -- advanced
-		--resources
+		[frontPageFrame] = options_table1,
+		[threatFrame] = thread_options,
+		[targetFrame] = targetOptions,
+		[uiParentFeatureFrame] = experimental_options,
+		[personalPlayerFrame] = options_personal,
+		[auraOptionsFrame] = debuff_options,
+		[auraSpecialFrame] = especial_aura_settings,
+		[enemyNPCsFrame] = options_table2,
+		[enemyPCsFrame] = options_table4,
+		[friendlyNPCsFrame] = friendly_npc_options_table,
+		[friendlyPCsFrame] = options_table3,
 	}
 
 	--

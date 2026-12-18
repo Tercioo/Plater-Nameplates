@@ -350,6 +350,6 @@ function platerInternal.CreateBossModOptions()
 
     platerInternal.LoadOnDemand_IsLoaded.BossModOptions = true
     ---@diagnostic disable-next-line: undefined-global
-    table.insert(PlaterOptionsPanelFrame.AllSettingsTable, bossmod_options)
+    PlaterOptionsPanelFrame.AllSettingsTable[bossmodFrame] = bossmod_options
 	platerInternal.CreateBossModOptions = function() end
 end

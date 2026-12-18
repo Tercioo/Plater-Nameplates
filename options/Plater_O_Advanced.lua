@@ -1670,6 +1670,6 @@ function platerInternal.CreateAdvancedOptions()
 
     platerInternal.LoadOnDemand_IsLoaded.AdvancedOptions = true
     ---@diagnostic disable-next-line: undefined-global
-    table.insert(PlaterOptionsPanelFrame.AllSettingsTable, advanced_options)
+    PlaterOptionsPanelFrame.AllSettingsTable[advancedFrame] = advanced_options
     platerInternal.CreateAdvancedOptions = function() end
 end
