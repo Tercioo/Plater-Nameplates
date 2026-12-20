@@ -7788,21 +7788,25 @@ end
 		local isTanking, status, percent, rawPercent, value = UnitDetailedThreatSituation("player", unitID)
 		if IS_WOW_PROJECT_MIDNIGHT then
 			status = UnitThreatSituation("player", unitID)
-			if issecretvalue(status) then
-				isTanking, status = nil, nil
-			else
+			if not issecretvalue(status) then
 				isTanking = (status or 0) >= 2
 			end
 		end
+
+		-- Mods can pass restricted values through to display widgets.
 		unitFrame.namePlateThreatIsTanking = isTanking
 		unitFrame.namePlateThreatStatus = status
-		-- The detailed query returns either all three numbers or no values.
-		if (not IS_WOW_PROJECT_MIDNIGHT or not issecretvalue(percent)) and percent == nil then
+		if not issecretvalue(percent) and percent == nil then
 			percent, rawPercent, value = 0, 0, 0
 		end
 		unitFrame.namePlateThreatPercent = percent
 		unitFrame.namePlateThreatRawPercent = rawPercent
 		unitFrame.namePlateThreatValue = value
+
+		-- Only return readable values to the aggro color logic.
+		if issecretvalue(status) or issecretvalue(isTanking) then
+			return nil, nil
+		end
 		return isTanking, status
 	end
 
