@@ -5703,7 +5703,7 @@ function Plater.OnInit() --private --~oninit ~init
 			local borderShield = castBar.BorderShield
 
 			local castBarHeight = castBar:GetHeight()
-			if issecretvalue and issecretvalue(castBarHeight) then
+			if issecretvalue(castBarHeight) then
 				castBarHeight = castBar.platerCastHeight or 0
 			end
 
@@ -5746,7 +5746,7 @@ function Plater.OnInit() --private --~oninit ~init
 					end
 
 					local measuredHeight = icon:GetHeight()
-					if not issecretvalue or not issecretvalue(measuredHeight) then
+					if not issecretvalue(measuredHeight) then
 						height = measuredHeight
 					end
 					icon:SetWidth(height)
