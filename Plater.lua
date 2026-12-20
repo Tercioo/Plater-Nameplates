@@ -11752,62 +11752,76 @@ end
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 --> API ~API
 
+	--Script lookups can only branch on, or index caches with, public values.
+	function platerInternal.GetReadableUnitValue(value)
+		if issecretvalue(value) then
+			return nil
+		end
+		return value
+	end
+
 	--attempt to get the role of the unit shown in the nameplate
 	function Plater.GetUnitRole (unitFrame)
-		if IS_WOW_PROJECT_MAINLINE then
-			local assignedRole = UnitGroupRolesAssigned (unitFrame.unit)
-			if (assignedRole and assignedRole ~= "NONE") then
-				return assignedRole
-			end
-		
-			if (Plater.ZoneInstanceType == "arena") then
-				local oponentes = GetNumArenaOpponentSpecs()
-				for i = 1, oponentes do
-					local unitGUID = UnitGUID ("arena" .. i)
-					if (unitGUID == unitFrame [MEMBER_GUID]) then
-						local spec = GetArenaOpponentSpec (i)
-						if (spec) then
-							local id, name, description, icon, role, class = GetSpecializationInfoByID (spec)
-							if (role and role ~= "NONE") then
-								return role
-							end
-						end
-					end
-				end
-				
-			elseif (Plater.ZoneInstanceType == "pvp") then
-				if (Details) then
-					local actor = Details:GetActor ("current", DETAILS_ATTRIBUTE_DAMAGE, GetUnitName (unitFrame.unit, true))
-					if (actor) then
-						local spec = actor.spec
-						if (spec) then
-							local id, name, description, icon, role, class = GetSpecializationInfoByID (spec)
-							if (role and role ~= "NONE") then
-								return role
-							end
-						end
-					end
-				end
-			end
-			
-			return assignedRole
-			
-		else
+		local readableUnitValue = platerInternal.GetReadableUnitValue
+		local unit = readableUnitValue(unitFrame.unit)
+		if not unit then
+			return nil
+		end
+
+		if not IS_WOW_PROJECT_MAINLINE then
 			if IS_WOW_PROJECT_CLASSIC_WRATH or IS_WOW_PROJECT_CLASSIC_MOP then
-				local assignedRole = UnitGroupRolesAssigned (unitFrame.unit)
-				if (assignedRole and assignedRole ~= "NONE") then
+				local assignedRole = readableUnitValue(UnitGroupRolesAssigned(unit))
+				if assignedRole and assignedRole ~= "NONE" then
 					return assignedRole
 				end
 			end
-			if GetPartyAssignment("MAINTANK", unitFrame.unit) then
-				return "MAINTANK"
-			elseif GetPartyAssignment("MAINASSIST", unitFrame.unit) then
-				return "MAINASSIST"
+			if GetPartyAssignment then
+				if readableUnitValue(GetPartyAssignment("MAINTANK", unit)) then
+					return "MAINTANK"
+				elseif readableUnitValue(GetPartyAssignment("MAINASSIST", unit)) then
+					return "MAINASSIST"
+				end
+			end
+			if IS_WOW_PROJECT_FOREVER and UnitGroupRolesAssigned then
+				local assignedRole = readableUnitValue(UnitGroupRolesAssigned(unit))
+				if assignedRole ~= "NONE" then
+					return assignedRole
+				end
+			end
+			return nil
+		end
+
+		local assignedRole = readableUnitValue(UnitGroupRolesAssigned(unit))
+		if assignedRole ~= "NONE" then
+			return assignedRole or "NONE"
+		end
+
+		local spec
+		if Plater.ZoneInstanceType == "arena" then
+			local opponents = readableUnitValue(GetNumArenaOpponentSpecs()) or 0
+			for i = 1, opponents do
+				if readableUnitValue(UnitIsUnit(unit, "arena" .. i)) then
+					spec = GetArenaOpponentSpec(i)
+					break
+				end
+			end
+		elseif Plater.ZoneInstanceType == "pvp" and Details then
+			local unitName = readableUnitValue(GetUnitName(unit, true))
+			if unitName then
+				local actor = Details:GetActor("current", DETAILS_ATTRIBUTE_DAMAGE, unitName)
+				spec = actor and actor.spec
 			end
 		end
+
+		if readableUnitValue(spec) then
+			local _, _, _, _, role = GetSpecializationInfoByID(spec)
+			if role and role ~= "NONE" then
+				return role
+			end
+		end
+		return assignedRole
 	end
-	
-	
+
 	local BG_PLAYER_CACHE = {}
 	function Plater.UpdateBgPlayerRoleCache()
 		wipe(BG_PLAYER_CACHE)
@@ -11857,12 +11871,12 @@ end
 	end
 
 	function Plater.GetUnitBGInfo(unit)
-
-		if (not UnitIsPlayer(unit)) then
+		--Match UpdateBgPlayerRoleCache: no scoreboard cache on restricted clients.
+		if IS_WOW_PROJECT_MIDNIGHT or (Plater.ZoneInstanceType ~= "pvp" and Plater.ZoneInstanceType ~= "arena") then
 			return nil
 		end
-		
-		if (not Plater.ZoneInstanceType == "pvp" and not Plater.ZoneInstanceType == "arena") then
+
+		if not UnitIsPlayer(unit) then
 			return nil
 		end
 
@@ -11998,7 +12012,8 @@ end
 	
 	--return if the unit is in the friends list
 	function Plater.IsUnitInFriendsList (unitFrame)
-		return Plater.FriendsCache [unitFrame.unitFullNameInternal]
+		local name = platerInternal.GetReadableUnitValue(unitFrame.unitFullNameInternal)
+		return name and Plater.FriendsCache[name]
 	end
 	
 	--> api version of the tap denied function
@@ -12295,7 +12310,22 @@ end
 	---@param unitFrame table unitFrame
 	---@return boolean bIsUnitInTankRole
 	function Plater.IsUnitTank(unitFrame)
-		return TANK_CACHE[unitFrame.unitNameInternal]
+		if not IS_WOW_PROJECT_MIDNIGHT then
+			local name = platerInternal.GetReadableUnitValue(unitFrame.unitNameInternal)
+			return name and TANK_CACHE[name]
+		end
+
+		--On Midnight and Forever the cache is keyed by group tokens, not names.
+		local unit = platerInternal.GetReadableUnitValue(unitFrame.unit)
+		if not unit then
+			return false
+		end
+		for tank, isTank in pairs(TANK_CACHE) do
+			if isTank and platerInternal.GetReadableUnitValue(UnitIsUnit(unit, tank)) then
+				return true
+			end
+		end
+		return false
 	end
 	
 	---check the player role and role specialization and return if it is in the tank role
@@ -12305,7 +12335,7 @@ end
 	end
 	
 	---return the table where tanks is stored
-	---has the unit name as the key and true as value
+	---keys are group unit tokens on Midnight and Forever, unit names on older clients
 	---@return table<string, boolean> tankList
 	function Plater.GetTanks()
 		return TANK_CACHE
