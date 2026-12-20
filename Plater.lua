@@ -10873,7 +10873,7 @@ end
 				return "pet"
 			end
 			
-		elseif (PET_CACHE [plateFrame [MEMBER_GUID]]) then
+		elseif not issecretvalue(plateFrame[MEMBER_GUID]) and PET_CACHE[plateFrame[MEMBER_GUID]] then
 			return "pet"
 			
 		end
@@ -10885,7 +10885,7 @@ end
 	function Plater.IsUnitPet (unitFrame)
 		if not unitFrame then return false, false, nil end
 		local guid = unitFrame.PlateFrame and unitFrame.PlateFrame[MEMBER_GUID]
-		if guid and (not IS_WOW_PROJECT_MIDNIGHT or not issecretvalue(guid)) then
+		if not issecretvalue(guid) and guid then
 			local entry = PET_CACHE[guid]
 			if entry then
 				return true, Plater.PlayerPetCache[guid] and true or false, entry
@@ -10897,7 +10897,7 @@ end
 			local unit = unitFrame[MEMBER_UNITID]
 			if platerInternal.IsPrimaryPet(unit) then
 				return true, true, nil
-			elseif unit and not issecretvalue(unit) and (UnitIsMinion(unit) or UnitIsOtherPlayersPet(unit)) then
+			elseif not issecretvalue(unit) and unit and (UnitIsMinion(unit) or UnitIsOtherPlayersPet(unit)) then
 				local owned = UnitIsOwnerOrControllerOfUnit("player", unit)
 				return true, not issecretvalue(owned) and owned, nil
 			end
@@ -11288,7 +11288,7 @@ end
 	end
 
 	function Plater.ForceFindPetOwner (serial, unitID) --private
-		if (IS_WOW_PROJECT_MIDNIGHT_API and issecretvalue(serial)) or not serial or serial == "" then
+		if issecretvalue(serial) or not serial or serial == "" then
 			return
 		end
 		if IS_WOW_PROJECT_MIDNIGHT and not platerInternal.IsPetUnit(unitID) then
