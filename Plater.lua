@@ -1166,14 +1166,6 @@ Plater.AnchorNamesByPhraseId = {
 		return Plater.PlayerClass == "WARRIOR" and formId == 18 -- Defensive Stance
 	end
 
-	function platerInternal.GetAssignedRole(unit)
-		local role = UnitGroupRolesAssigned(unit)
-		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(role) then
-			return "NONE"
-		end
-		return role
-	end
-
 	function platerInternal.IsOtherTankUnit(unit)
 		local isPlayer = UnitIsUnit(unit, "player")
 		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(isPlayer) then
@@ -1186,14 +1178,14 @@ Plater.AnchorNamesByPhraseId = {
 	--parameter "hasTankAura" is used to force aura scan skip for paladins -> UpdatePlayerTankState -> SPELL_AURA_APPLIED/REMOVED (CLASSIC)
 	local function IsPlayerEffectivelyTank(hasTankAura)
 		if IS_WOW_PROJECT_MAINLINE then
-			local assignedRole = platerInternal.GetAssignedRole("player")
+			local assignedRole = UnitGroupRolesAssigned ("player")
 			if (assignedRole == "NONE") then
 				local spec = GetSpecialization()
 				return spec and GetSpecializationRole (spec) == "TANK"
 			end
 			return assignedRole == "TANK"
 		elseif IS_WOW_PROJECT_CLASSIC_WRATH or IS_WOW_PROJECT_CLASSIC_MOP then
-			local assignedRole = platerInternal.GetAssignedRole("player")
+			local assignedRole = UnitGroupRolesAssigned ("player")
 			if assignedRole == "NONE" and UnitLevel ("player") >= 10 then
 				if (IS_WOW_PROJECT_CLASSIC_MOP) then
 					--this is the way to get the role assigned to the player in MOP
@@ -1212,7 +1204,7 @@ Plater.AnchorNamesByPhraseId = {
 			return playerIsTank
 		else
 			if UnitGroupRolesAssigned then
-				local assignedRole = platerInternal.GetAssignedRole("player")
+				local assignedRole = UnitGroupRolesAssigned ("player")
 				local playerIsTank = assignedRole == "TANK"
 				if not playerIsTank and GetPartyAssignment then
 					playerIsTank = GetPartyAssignment("MAINTANK", "player") or false
@@ -1279,16 +1271,16 @@ Plater.AnchorNamesByPhraseId = {
 	--return true if the unit is in tank role
 	local function IsUnitEffectivelyTank (unit)
 		if IS_WOW_PROJECT_MAINLINE or IS_WOW_PROJECT_CLASSIC_MOP then
-			return platerInternal.GetAssignedRole(unit) == "TANK"
+			return UnitGroupRolesAssigned (unit) == "TANK"
 		elseif IS_WOW_PROJECT_CLASSIC_WRATH then
 			if IsInRaid() then
 				return GetPartyAssignment("MAINTANK", unit)
 			else
-				return platerInternal.GetAssignedRole(unit) == "TANK"
+				return UnitGroupRolesAssigned (unit) == "TANK"
 			end
 		else
 			if UnitGroupRolesAssigned then
-				local assignedRole = platerInternal.GetAssignedRole(unit)
+				local assignedRole = UnitGroupRolesAssigned (unit)
 				local unitIsTank = assignedRole == "TANK"
 				if not unitIsTank and GetPartyAssignment then
 					unitIsTank = GetPartyAssignment("MAINTANK", unit) or false
