@@ -11754,7 +11754,7 @@ end
 
 	--Script lookups can only branch on, or index caches with, public values.
 	function platerInternal.GetReadableUnitValue(value)
-		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(value) then
+		if issecretvalue(value) then
 			return nil
 		end
 		return value
@@ -11770,7 +11770,7 @@ end
 
 		if not IS_WOW_PROJECT_MAINLINE then
 			if IS_WOW_PROJECT_CLASSIC_WRATH or IS_WOW_PROJECT_CLASSIC_MOP then
-				local assignedRole = UnitGroupRolesAssigned(unit)
+				local assignedRole = readableUnitValue(UnitGroupRolesAssigned(unit))
 				if assignedRole and assignedRole ~= "NONE" then
 					return assignedRole
 				end
@@ -12311,7 +12311,8 @@ end
 	---@return boolean bIsUnitInTankRole
 	function Plater.IsUnitTank(unitFrame)
 		if not IS_WOW_PROJECT_MIDNIGHT then
-			return TANK_CACHE[unitFrame.unitNameInternal]
+			local name = platerInternal.GetReadableUnitValue(unitFrame.unitNameInternal)
+			return name and TANK_CACHE[name]
 		end
 
 		--On Midnight and Forever the cache is keyed by group tokens, not names.
