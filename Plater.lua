@@ -5702,10 +5702,11 @@ function Plater.OnInit() --private --~oninit ~init
 			local unitFrame = castBar.unitFrame
 			local borderShield = castBar.BorderShield
 
-			--icon:SetDrawLayer ("OVERLAY", 5)
-			--borderShield:SetDrawLayer ("OVERLAY", 6)
 			local castBarHeight = castBar:GetHeight()
-			
+			if issecretvalue(castBarHeight) then
+				castBarHeight = castBar.platerCastHeight or 0
+			end
+
 			if (profile.castbar_icon_customization_enabled) then
 
 				if (profile.castbar_icon_show) then
@@ -5717,72 +5718,38 @@ function Plater.OnInit() --private --~oninit ~init
 					--PixelUtil.SetSize (borderShield, castBarHeight * 0.8, castBarHeight)
 					borderShield:SetSize (castBarHeight * 0.8, castBarHeight)
 
-					local actorType = unitFrame.actorType
-					local plateConfigs = DB_PLATE_CONFIG [actorType]
-					local isInCombat = profile.use_player_combat_state and PLAYER_IN_COMBAT or unitFrame.InCombat
-					local castBarConfigKey, healthBarConfigKey = Plater.GetHashKey (isInCombat)
-					local healthBarHeight = unitFrame.customHealthBarHeight or (plateConfigs and plateConfigs [healthBarConfigKey][2]) or 0
-					castBarHeight = unitFrame.customCastBarHeight or (plateConfigs and plateConfigs [castBarConfigKey][2]) or 0
-					local castBarOffSetY = plateConfigs and plateConfigs.castbar_offset or 0
-
-					local height
-					if (profile.castbar_icon_attach_to_side == "left") then
-						if (profile.castbar_icon_size == "same as castbar") then
-							icon:SetPoint("topright", castBar, "topleft", profile.castbar_icon_x_offset, 0)
-							icon:SetPoint("bottomright", castBar, "bottomleft", profile.castbar_icon_x_offset, 0)
-							
-							--PixelUtil.SetPoint (borderShield, "center", castBar, "left", 0, 0)
-							borderShield:SetPoint ("center", castBar, "left", 0, 0)
-							
-							height = castBarHeight
-
-						elseif (profile.castbar_icon_size == "same as castbar plus healthbar") then
-							if castBarOffSetY > healthBarHeight then
-								icon:SetPoint("topright", castBar, "topleft", profile.castbar_icon_x_offset, 0)
-								icon:SetPoint("bottomright", unitFrame.healthBar, "bottomleft", profile.castbar_icon_x_offset, 0)
-								height = castBarHeight + healthBarHeight - castBarOffSetY
-							else
-								icon:SetPoint("topright", unitFrame.healthBar, "topleft", profile.castbar_icon_x_offset, 0)
-								icon:SetPoint("bottomright", castBar, "bottomleft", profile.castbar_icon_x_offset, 0)
-								height = castBarHeight + healthBarHeight + castBarOffSetY
-							end
-							
-							--PixelUtil.SetPoint (borderShield, "center", castBar, "left", 0, 0)
-							borderShield:SetPoint ("center", castBar, "left", 0, 0)
+					local topBar, bottomBar = castBar, castBar
+					local height = castBarHeight
+					if profile.castbar_icon_size == "same as castbar plus healthbar" then
+						-- In health bar coordinates the cast bar spans [offset - castHeight, offset].
+						local config = DB_PLATE_CONFIG[unitFrame.actorType]
+						local offset = config and config.castbar_offset or 0
+						local healthHeight = castBar.platerHealthHeight or 0
+						if offset <= healthHeight then
+							topBar = unitFrame.healthBar
 						end
-
-					elseif (profile.castbar_icon_attach_to_side == "right") then
-						if (profile.castbar_icon_size == "same as castbar") then
-							icon:SetPoint("topleft", castBar, "topright", profile.castbar_icon_x_offset, 0)
-							icon:SetPoint("bottomleft", castBar, "bottomright", profile.castbar_icon_x_offset, 0)
-							
-							--PixelUtil.SetPoint (borderShield, "center", castBar, "right", 0, 0)
-							borderShield:SetPoint ("center", castBar, "right", 0, 0)
-							
-							height = castBarHeight
-
-						elseif (profile.castbar_icon_size == "same as castbar plus healthbar") then
-							if castBarOffSetY > healthBarHeight then
-								icon:SetPoint("topleft", castBar, "topright", profile.castbar_icon_x_offset, 0)
-								icon:SetPoint("bottomleft", unitFrame.healthBar, "bottomright", profile.castbar_icon_x_offset, 0)
-								height = castBarHeight + healthBarHeight - castBarOffSetY
-							else
-								icon:SetPoint("topleft", unitFrame.healthBar, "topright", profile.castbar_icon_x_offset, 0)
-								icon:SetPoint("bottomleft", castBar, "bottomright", profile.castbar_icon_x_offset, 0)
-								height = castBarHeight + healthBarHeight + castBarOffSetY
-							end
-							
-							--PixelUtil.SetPoint (borderShield, "center", castBar, "right", 0, 0)
-							borderShield:SetPoint ("center", castBar, "right", 0, 0)
+						if offset >= castBarHeight then
+							bottomBar = unitFrame.healthBar
 						end
+						height = math.max(healthHeight, offset) - math.min(0, offset - castBarHeight)
 					end
 
-					--print(icon:GetHeight(), issecretvalue(icon:GetHeight()))
-					if not issecretvalue(icon:GetHeight()) then
-						icon:SetWidth(icon:GetHeight())
+					local x = profile.castbar_icon_x_offset
+					if profile.castbar_icon_attach_to_side == "left" then
+						icon:SetPoint("topright", topBar, "topleft", x, 0)
+						icon:SetPoint("bottomright", bottomBar, "bottomleft", x, 0)
+						borderShield:SetPoint("center", castBar, "left", 0, 0)
 					else
-						icon:SetWidth(height)
+						icon:SetPoint("topleft", topBar, "topright", x, 0)
+						icon:SetPoint("bottomleft", bottomBar, "bottomright", x, 0)
+						borderShield:SetPoint("center", castBar, "right", 0, 0)
 					end
+
+					local measuredHeight = icon:GetHeight()
+					if not issecretvalue(measuredHeight) then
+						height = measuredHeight
+					end
+					icon:SetWidth(height)
 
 					castBar:UpdateInterruptState() -- ensure icon is shown as appropriate
 				else
@@ -7037,6 +7004,9 @@ end
 			--PixelUtil.SetSize (castBar.Spark, profile.cast_statusbar_spark_width, castBarHeight)
 			castBar.Spark:SetSize (profile.cast_statusbar_spark_width, castBarHeight)
 			castBar.Spark:SetAlpha (profile.cast_statusbar_spark_alpha)
+			-- Keep the resolved sizes for icons on plates with restricted geometry.
+			castBar.platerCastHeight = castBarHeight
+			castBar.platerHealthHeight = healthBarHeight
 			Plater.UpdateCastbarIcon(castBar)
 
 			castBar._points = {{"topleft", healthBar, "bottomleft", castBarOffSetXRel + castBarOffSetX, castBarOffSetY},
