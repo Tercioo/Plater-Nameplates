@@ -6920,9 +6920,10 @@ end
 	end
 	
 	-- ~size ~updatesize
-	---update thee nameplate size including healthbar, castbar, etc
+	---Update the size of the nameplate and its bars.
 	---@param plateFrame plateframe
-	function Plater.UpdatePlateSize (plateFrame)
+	---@param skipTargetIndicatorUpdate? boolean The caller will refresh the target after sizing.
+	function Plater.UpdatePlateSize (plateFrame, skipTargetIndicatorUpdate)
 		if (not plateFrame.actorType) then
 			return
 		end
@@ -7017,6 +7018,12 @@ end
 				healthBar:SetPoint ("bottomright", unitFrame, "bottomright", -xOffSet + profile.global_offset_x, yOffSet + profile.global_offset_y)
 		end
 		
+		--A combat-state tick or a mod can resize the selected plate without a target change.
+		healthBar.platerLayoutHeight = healthBarHeight
+		if not skipTargetIndicatorUpdate and unitFrame[MEMBER_TARGET] then
+			Plater.UpdateTargetIndicator(plateFrame)
+		end
+
 		--execute indicator
 			healthBar.healthCutOff:SetSize (healthBarHeight, healthBarHeight)
 			healthBar.healthCutOffUpper:SetSize (healthBarHeight, healthBarHeight)
@@ -8324,8 +8331,11 @@ end
 	end
 
 	function Plater.UpdateTargetIndicator (plateFrame)
-
-		local healthBarHeight = plateFrame.unitFrame.healthBar:GetHeight()
+		local healthBar = plateFrame.unitFrame.healthBar
+		local healthBarHeight = healthBar:GetHeight()
+		if issecretvalue(healthBarHeight) then
+			healthBarHeight = healthBar.platerLayoutHeight or 0
+		end
 		
 		--if the height is lower than 4, just hide all indicators
 		if (healthBarHeight < 4) then
@@ -9565,8 +9575,8 @@ end
 			end
 		end
 		
-		--update the plate size for this unit
-		Plater.UpdatePlateSize (plateFrame)
+		--UpdateTarget below refreshes the indicator after checking the current target.
+		Plater.UpdatePlateSize(plateFrame, true)
 		
 		--raid marker
 		Plater.UpdatePlateRaidMarker (plateFrame)
