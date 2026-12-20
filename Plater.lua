@@ -1386,7 +1386,7 @@ Plater.AnchorNamesByPhraseId = {
 	end
 
 	--Keep the unit's actual state for threat and scripts. Only select the source for presentation.
-	function platerInternal.UseCombatSettings(unitInCombat)
+	function platerInternal.IsInCombatForDisplay(unitInCombat)
 		if Plater.db.profile.use_player_combat_state or unitInCombat == nil then
 			return PLAYER_IN_COMBAT
 		end
@@ -1394,7 +1394,7 @@ Plater.AnchorNamesByPhraseId = {
 	end
 
 	function Plater.GetHashKey (inCombat, forceCombat) --private
-		if forceCombat or platerInternal.UseCombatSettings(inCombat) then
+		if forceCombat or platerInternal.IsInCombatForDisplay(inCombat) then
 			return "cast_incombat", "health_incombat", "mana_incombat"
 		else
 			return "cast", "health", "mana"
@@ -7546,7 +7546,7 @@ end
 			Plater.CheckRange (tickFrame.PlateFrame, (deltaTime == 999))
 			
 			--if not in combat, check if can show the percent health out of combat
-			if platerInternal.ShowLifePercent(unitFrame, actorTypeDBConfig) then
+			if platerInternal.ShouldShowLifePercent(unitFrame, actorTypeDBConfig) then
 				Plater.UpdateLifePercentText (healthBar, unitFrame.unit, actorTypeDBConfig.percent_show_health, actorTypeDBConfig.percent_show_percent, actorTypeDBConfig.percent_text_show_decimals)
 				healthBar.lifePercent:Show()
 			else
@@ -8168,7 +8168,7 @@ end
 
 	function platerInternal.UpdateNonTargetShade(plateFrame)
 		if DB_TARGET_SHADY_ENABLED and not plateFrame.IsSelf
-			and (not DB_TARGET_SHADY_COMBATONLY or platerInternal.UseCombatSettings(plateFrame.unitFrame.InCombat)) then
+			and (not DB_TARGET_SHADY_COMBATONLY or platerInternal.IsInCombatForDisplay(plateFrame.unitFrame.InCombat)) then
 			plateFrame.Obscured:SetAlpha(DB_TARGET_SHADY_ALPHA)
 			plateFrame.Obscured:Show()
 		else
@@ -8818,12 +8818,12 @@ end
 		fontString:SetAlpha(plateConfigs.percent_text_alpha)
 	end
 
-	function platerInternal.ShowLifePercent(unitFrame, config)
-		return config.percent_text_enabled and (config.percent_text_ooc or platerInternal.UseCombatSettings(unitFrame.InCombat))
+	function platerInternal.ShouldShowLifePercent(unitFrame, config)
+		return config.percent_text_enabled and (config.percent_text_ooc or platerInternal.IsInCombatForDisplay(unitFrame.InCombat))
 	end
 
 	function Plater.UpdateLifePercentVisibility (self)
-		if platerInternal.ShowLifePercent(self.unitFrame, Plater.GetSettings(self)) then
+		if platerInternal.ShouldShowLifePercent(self.unitFrame, Plater.GetSettings(self)) then
 			self.unitFrame.healthBar.lifePercent:Show()
 		else
 			self.unitFrame.healthBar.lifePercent:Hide()
@@ -8931,7 +8931,7 @@ end
 		end
 		
 		local config = DB_PLATE_CONFIG[unitFrame.actorType]
-		if platerInternal.ShowLifePercent(unitFrame, config) then
+		if platerInternal.ShouldShowLifePercent(unitFrame, config) then
 			Plater.UpdateLifePercentText(unitFrame.healthBar, unitFrame.unit, config.percent_show_health, config.percent_show_percent, config.percent_text_show_decimals)
 		else
 			unitFrame.healthBar.lifePercent:Hide()
