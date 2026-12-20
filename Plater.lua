@@ -1158,6 +1158,22 @@ Plater.AnchorNamesByPhraseId = {
 	end
 
 	-- ~tank --todo: make these functions be inside the Plater object
+	function platerInternal.IsPlayerInTankForm()
+		local formId = GetShapeshiftFormID()
+		if Plater.PlayerClass == "DRUID" then
+			return formId == 5 or formId == 8 -- Bear or Dire Bear
+		end
+		return Plater.PlayerClass == "WARRIOR" and formId == 18 -- Defensive Stance
+	end
+
+	function platerInternal.IsOtherTankUnit(unit)
+		local isPlayer = UnitIsUnit(unit, "player")
+		if IS_WOW_PROJECT_MIDNIGHT and issecretvalue(isPlayer) then
+			return false
+		end
+		return not isPlayer
+	end
+
 	--true if the 'player' unit is a tank
 	--parameter "hasTankAura" is used to force aura scan skip for paladins -> UpdatePlayerTankState -> SPELL_AURA_APPLIED/REMOVED (CLASSIC)
 	local function IsPlayerEffectivelyTank(hasTankAura)
@@ -1193,9 +1209,13 @@ Plater.AnchorNamesByPhraseId = {
 				if not playerIsTank and GetPartyAssignment then
 					playerIsTank = GetPartyAssignment("MAINTANK", "player") or false
 				end
-				if not playerIsTank and IS_WOW_PROJECT_CLASSIC_MOP and GetSpecialization and GetSpecializationRole then
-					local spec = GetSpecialization()
-					playerIsTank = spec and GetSpecializationRole (spec) == "TANK"
+				-- Forever exposes group roles even when no role has been assigned.
+				-- Only use form/stance as a fallback in grouped PvE instances.
+				if IS_WOW_PROJECT_FOREVER and not playerIsTank and (not assignedRole or assignedRole == "NONE") and IsInGroup() then
+					local inInstance, instanceType = IsInInstance()
+					if inInstance and (instanceType == "party" or instanceType == "raid") then
+						return platerInternal.IsPlayerInTankForm()
+					end
 				end
 				return playerIsTank
 			end
@@ -1205,12 +1225,8 @@ Plater.AnchorNamesByPhraseId = {
 		
 			if not hasTankAura then
 				local playerClass = Plater.PlayerClass
-				if playerClass == "WARRIOR" then
-					local stance = GetShapeshiftFormID() --18 is def, 24 is glad
-					playerIsTank = stance == 18 or ((not stance == 24) and IsEquippedItemType("Shields")) -- Defensive Stance or shield (and not glad)
-				elseif playerClass == "DRUID" then
-					local formId = GetShapeshiftFormID()
-					playerIsTank = (formId == 5) or (formId == 8) -- Bear Form or Dire Bear Form...
+				if playerClass == "WARRIOR" or playerClass == "DRUID" then
+					playerIsTank = platerInternal.IsPlayerInTankForm()
 				elseif playerClass == "PALADIN" then
 					for i=1,40 do
 					  local spellId = select(10, UnitBuff("player",i))
@@ -1327,7 +1343,7 @@ Plater.AnchorNamesByPhraseId = {
 			for i = 1, GetNumGroupMembers() do
 				local unit = "raid" .. i
 				if (IsUnitEffectivelyTank (unit)) then
-					if (not UnitIsUnit (unit, "player")) then
+					if platerInternal.IsOtherTankUnit(unit) then
 						if IS_WOW_PROJECT_MIDNIGHT then
 							TANK_CACHE [unit] = true
 						else
@@ -1346,7 +1362,7 @@ Plater.AnchorNamesByPhraseId = {
 			for i = 1, GetNumGroupMembers() -1 do
 				local unit = "party" .. i
 				if (IsUnitEffectivelyTank (unit)) then
-					if (not UnitIsUnit (unit, "player")) then
+					if platerInternal.IsOtherTankUnit(unit) then
 						if IS_WOW_PROJECT_MIDNIGHT then
 							TANK_CACHE [unit] = true
 						else
@@ -2279,6 +2295,8 @@ Plater.AnchorNamesByPhraseId = {
 			platerInternal.Interrupts.Refresh()
 		end,
 		
+		PLAYER_ROLES_ASSIGNED = Plater.RefreshTankCache,
+
 		GROUP_ROSTER_UPDATE = function()
 			if (platerInternal.last_GROUP_ROSTER_UPDATE + 2) > GetTime() or platerInternal.has_GROUP_ROSTER_UPDATE_Scheduled then
 				if not platerInternal.has_GROUP_ROSTER_UPDATE_Scheduled then
@@ -2599,6 +2617,9 @@ Plater.AnchorNamesByPhraseId = {
 				IS_IN_INSTANCE = Plater.ZoneInstanceType == "raid" or Plater.ZoneInstanceType == "party"
 				
 				if needsFullRefresh then
+					if IS_WOW_PROJECT_FOREVER then
+						Plater.RefreshTankCache()
+					end
 					Plater.UpdateAllPlates()
 				end
 				Plater.RefreshAutoToggle()
@@ -2643,7 +2664,11 @@ Plater.AnchorNamesByPhraseId = {
 			
 			local name, instanceType, difficultyID, difficultyName, maxPlayers, dynamicDifficulty, isDynamic, instanceMapID, instanceGroupSize = GetInstanceInfo()
 			Plater.ZoneInstanceType = instanceType
-			
+			-- Entering with the same group and form need not fire a roster or stance event.
+			if IS_WOW_PROJECT_FOREVER then
+				Plater.RefreshTankCache()
+			end
+
 			--> ensure resource on target consistency after login:
 			local resourcesOnTarget = GetCVar ("nameplateResourceOnTarget") == CVAR_ENABLED
 			if resourcesOnTarget then
@@ -5073,6 +5098,9 @@ function Plater.OnInit() --private --~oninit ~init
 		Plater.EventHandlerFrame:RegisterEvent ("UI_SCALE_CHANGED")
 		
 		Plater.EventHandlerFrame:RegisterEvent ("GROUP_ROSTER_UPDATE")
+		if IS_WOW_PROJECT_FOREVER then
+			Plater.EventHandlerFrame:RegisterEvent ("PLAYER_ROLES_ASSIGNED")
+		end
 		
 		Plater.EventHandlerFrame:RegisterEvent ("UNIT_PET")
 		
@@ -7838,7 +7866,7 @@ end
 						local otherIsTanking, otherThreatStatus, otherThreatpct
 						--loop on all tanks in the group (tank_cache is updated on entering combat or when group roster is updated) 
 						for tank, _ in pairs(TANK_CACHE) do
-							if UnitExists(tank) and UnitIsVisible(tank) and not UnitIsUnit("player", tank) then
+							if UnitExists(tank) and UnitIsVisible(tank) and platerInternal.IsOtherTankUnit(tank) then
 								otherIsTanking, otherThreatStatus, otherThreatpct = UnitDetailedThreatSituation (tank, self.displayedUnit)
 								if IS_WOW_PROJECT_MIDNIGHT then
 									local tmpOtherThreatStatus = UnitThreatSituation (tank, self.displayedUnit)
