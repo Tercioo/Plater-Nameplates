@@ -7309,6 +7309,9 @@ end
 	
 	platerInternal.EveryFrameFPSCheck = CreateFrame("Frame")
 	platerInternal.EveryFrameFPSCheck:SetScript("OnUpdate", function()
+		--read once per frame for all nameplates, see Plater.CheckHighlight
+		platerInternal.HasMouseoverUnit = UnitExists ("mouseover")
+
 		local curTime = GetTime()
 		local curFPSData = Plater.FPSData
 		if (curFPSData.startTime + 0.25) < curTime then
@@ -10494,12 +10497,18 @@ end
 	end
 
 	function Plater.CheckHighlight (self)
+		--this runs every frame for each nameplate, there's nothing to do if it isn't highlighted and the mouse isn't over any unit
+		if (self.isHighlighted == false and not platerInternal.HasMouseoverUnit) then
+			return
+		end
+
 		local isMouseOver = UnitIsUnit ("mouseover", self.unit)
 		if issecretvalue(isMouseOver) then isMouseOver = false end
-		if (isMouseOver) then
-			self.HighlightTexture:Show()
-		else
-			self.HighlightTexture:Hide()
+		isMouseOver = isMouseOver and true or false
+
+		if (self.isHighlighted ~= isMouseOver) then
+			self.isHighlighted = isMouseOver
+			self.HighlightTexture:SetShown (isMouseOver)
 		end
 	end
 	
@@ -10523,6 +10532,7 @@ end
 	
 	function Plater.EnableHighlight (unitFrame)
 		unitFrame.HighlightFrame:Show()
+		unitFrame.HighlightFrame.isHighlighted = nil --unknown, the next check sets the texture visibility
 		unitFrame.HighlightFrame.HighlightTexture:Show()
 		unitFrame.HighlightFrame.HighlightTexture:SetTexture (DB_TEXTURE_HEALTHBAR)
 		unitFrame.HighlightFrame.HighlightTexture:SetBlendMode ("ADD")
@@ -10534,6 +10544,7 @@ end
 	
 	function Plater.DisableHighlight (unitFrame)
 		unitFrame.HighlightFrame:SetScript ("OnUpdate", nil)
+		unitFrame.HighlightFrame.isHighlighted = nil
 		unitFrame.HighlightFrame:Hide()
 		unitFrame.HighlightFrame.HighlightTexture:Hide()
 	end
